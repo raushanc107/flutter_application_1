@@ -14,7 +14,12 @@ class InterestService {
     try {
       final allTransactions = await _db.getAllTransactions();
       final interestTransactions = allTransactions
-          .where((t) => t.interestRate != null && (t.interestRate ?? 0.0) > 0)
+          .where(
+            (t) =>
+                t.interestRate != null &&
+                (t.interestRate ?? 0.0) > 0 &&
+                t.interestStoppedAt == null,
+          )
           .toList();
 
       debugPrint(
@@ -40,6 +45,58 @@ class InterestService {
     return totalChanges;
   }
 
+  /// Stops further interest on [loan]. Interest that has already fallen due is
+  /// recorded first and stays payable.
+  Future<void> stopInterest(Transaction loan) async {
+    await checkAndGenerateInterest();
+    final current = await _db.getTransactionById(loan.id);
+    if (current == null || current.interestStoppedAt != null) return;
+    await _db.updateTransaction(
+      current.copyWith(interestStoppedAt: Value(DateTime.now())),
+    );
+  }
+
+  /// Restarts interest on [loan] without charging for the stopped periods.
+  Future<void> resumeInterest(Transaction loan) async {
+    final current = await _db.getTransactionById(loan.id);
+    final period = current?.interestPeriod;
+    if (current == null || period == null) return;
+
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    var anchor = current.lastInterestCalculatedDate ?? current.date;
+    var next = _getNextDueDate(anchor, period);
+    while (next != null && next.isAfter(anchor) && next.isBefore(today)) {
+      anchor = next;
+      next = _getNextDueDate(anchor, period);
+    }
+
+    await _db.updateTransaction(
+      current.copyWith(
+        lastInterestCalculatedDate: Value(anchor),
+        interestStoppedAt: const Value(null),
+      ),
+    );
+    await checkAndGenerateInterest();
+  }
+
+  /// The date up to which [loan] has already been charged. Existing interest
+  /// entries count too, so losing or changing the stored calculation date can
+  /// never add the same interest twice.
+  Future<DateTime> _interestCoveredUntil(Transaction loan) async {
+    var covered = loan.date;
+    final entries = await _db.getTransactionsForCustomer(loan.customerId);
+    for (final date in [
+      loan.lastInterestCalculatedDate,
+      for (final t in entries)
+        if (t.parentTransactionId == loan.id && (t.isInterestEntry ?? false))
+          t.date,
+    ]) {
+      if (date != null && date.isAfter(covered)) covered = date;
+    }
+    return covered;
+  }
+
   Future<bool> _processTransactionInterest(Transaction parentTx) async {
     final period = parentTx.interestPeriod;
     final rate = parentTx.interestRate;
@@ -52,8 +109,7 @@ class InterestService {
     }
 
     final now = DateTime.now();
-    DateTime lastCalculated =
-        parentTx.lastInterestCalculatedDate ?? parentTx.date;
+    final lastCalculated = await _interestCoveredUntil(parentTx);
 
     if (lastCalculated.isAfter(now)) return false;
 

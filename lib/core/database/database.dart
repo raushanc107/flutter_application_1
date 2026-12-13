@@ -40,6 +40,9 @@ class Transactions extends Table {
   BoolColumn get isExcluded => boolean().withDefault(
     const Constant(false),
   )(); // New column for version 6
+  /// Set when the user stops interest on a loan; null while it keeps accruing.
+  DateTimeColumn get interestStoppedAt =>
+      dateTime().nullable()(); // New column for version 8
 
   @override
   Set<Column> get primaryKey => {id};
@@ -95,7 +98,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase(super.e);
 
   @override
-  int get schemaVersion => 7;
+  int get schemaVersion => 8;
 
   @override
   MigrationStrategy get migration {
@@ -154,6 +157,16 @@ class AppDatabase extends _$AppDatabase {
         }
         if (from < 7) {
           await m.createTable(savedCards);
+        }
+        if (from < 8) {
+          final columns = await customSelect(
+            'PRAGMA table_info(transactions)',
+          ).get();
+          if (!columns.any(
+            (c) => c.read<String>('name') == 'interest_stopped_at',
+          )) {
+            await m.addColumn(transactions, transactions.interestStoppedAt);
+          }
         }
       },
     );
@@ -261,16 +274,25 @@ class AppDatabase extends _$AppDatabase {
   Stream<List<Transaction>> watchAllTransactions() =>
       select(transactions).watch();
 
+  /// Oldest first. Entries with the same timestamp (the entry form only keeps
+  /// minutes) stay in the order they were saved.
   Future<List<Transaction>> getTransactionsForCustomer(String customerId) {
-    return (select(
-      transactions,
-    )..where((t) => t.customerId.equals(customerId))).get();
+    return (select(transactions)
+          ..where((t) => t.customerId.equals(customerId))
+          ..orderBy([
+            (t) => OrderingTerm.asc(t.date),
+            (t) => OrderingTerm.asc(t.rowId),
+          ]))
+        .get();
   }
 
   Stream<List<Transaction>> watchTransactionsForCustomer(String customerId) {
     return (select(transactions)
           ..where((t) => t.customerId.equals(customerId))
-          ..orderBy([(t) => OrderingTerm.desc(t.date)]))
+          ..orderBy([
+            (t) => OrderingTerm.desc(t.date),
+            (t) => OrderingTerm.desc(t.rowId),
+          ]))
         .watch();
   }
 
@@ -365,7 +387,10 @@ class AppDatabase extends _$AppDatabase {
   ) async {
     return (select(transactions)
           ..where((t) => t.date.isBetweenValues(startDate, endDate))
-          ..orderBy([(t) => OrderingTerm.desc(t.date)]))
+          ..orderBy([
+            (t) => OrderingTerm.desc(t.date),
+            (t) => OrderingTerm.desc(t.rowId),
+          ]))
         .get();
   }
 

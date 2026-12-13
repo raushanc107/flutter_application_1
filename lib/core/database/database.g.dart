@@ -613,6 +613,18 @@ class $TransactionsTable extends Transactions
     ),
     defaultValue: const Constant(false),
   );
+  static const VerificationMeta _interestStoppedAtMeta = const VerificationMeta(
+    'interestStoppedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> interestStoppedAt =
+      GeneratedColumn<DateTime>(
+        'interest_stopped_at',
+        aliasedName,
+        true,
+        type: DriftSqlType.dateTime,
+        requiredDuringInsert: false,
+      );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -630,6 +642,7 @@ class $TransactionsTable extends Transactions
     isRecurringParent,
     isPaid,
     isExcluded,
+    interestStoppedAt,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -759,6 +772,15 @@ class $TransactionsTable extends Transactions
         isExcluded.isAcceptableOrUnknown(data['is_excluded']!, _isExcludedMeta),
       );
     }
+    if (data.containsKey('interest_stopped_at')) {
+      context.handle(
+        _interestStoppedAtMeta,
+        interestStoppedAt.isAcceptableOrUnknown(
+          data['interest_stopped_at']!,
+          _interestStoppedAtMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -828,6 +850,10 @@ class $TransactionsTable extends Transactions
         DriftSqlType.bool,
         data['${effectivePrefix}is_excluded'],
       )!,
+      interestStoppedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}interest_stopped_at'],
+      ),
     );
   }
 
@@ -853,6 +879,9 @@ class Transaction extends DataClass implements Insertable<Transaction> {
   final bool isRecurringParent;
   final bool isPaid;
   final bool isExcluded;
+
+  /// Set when the user stops interest on a loan; null while it keeps accruing.
+  final DateTime? interestStoppedAt;
   const Transaction({
     required this.id,
     required this.customerId,
@@ -869,6 +898,7 @@ class Transaction extends DataClass implements Insertable<Transaction> {
     required this.isRecurringParent,
     required this.isPaid,
     required this.isExcluded,
+    this.interestStoppedAt,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -904,6 +934,9 @@ class Transaction extends DataClass implements Insertable<Transaction> {
     map['is_recurring_parent'] = Variable<bool>(isRecurringParent);
     map['is_paid'] = Variable<bool>(isPaid);
     map['is_excluded'] = Variable<bool>(isExcluded);
+    if (!nullToAbsent || interestStoppedAt != null) {
+      map['interest_stopped_at'] = Variable<DateTime>(interestStoppedAt);
+    }
     return map;
   }
 
@@ -939,6 +972,9 @@ class Transaction extends DataClass implements Insertable<Transaction> {
       isRecurringParent: Value(isRecurringParent),
       isPaid: Value(isPaid),
       isExcluded: Value(isExcluded),
+      interestStoppedAt: interestStoppedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(interestStoppedAt),
     );
   }
 
@@ -967,6 +1003,9 @@ class Transaction extends DataClass implements Insertable<Transaction> {
       isRecurringParent: serializer.fromJson<bool>(json['isRecurringParent']),
       isPaid: serializer.fromJson<bool>(json['isPaid']),
       isExcluded: serializer.fromJson<bool>(json['isExcluded']),
+      interestStoppedAt: serializer.fromJson<DateTime?>(
+        json['interestStoppedAt'],
+      ),
     );
   }
   @override
@@ -990,6 +1029,7 @@ class Transaction extends DataClass implements Insertable<Transaction> {
       'isRecurringParent': serializer.toJson<bool>(isRecurringParent),
       'isPaid': serializer.toJson<bool>(isPaid),
       'isExcluded': serializer.toJson<bool>(isExcluded),
+      'interestStoppedAt': serializer.toJson<DateTime?>(interestStoppedAt),
     };
   }
 
@@ -1009,6 +1049,7 @@ class Transaction extends DataClass implements Insertable<Transaction> {
     bool? isRecurringParent,
     bool? isPaid,
     bool? isExcluded,
+    Value<DateTime?> interestStoppedAt = const Value.absent(),
   }) => Transaction(
     id: id ?? this.id,
     customerId: customerId ?? this.customerId,
@@ -1033,6 +1074,9 @@ class Transaction extends DataClass implements Insertable<Transaction> {
     isRecurringParent: isRecurringParent ?? this.isRecurringParent,
     isPaid: isPaid ?? this.isPaid,
     isExcluded: isExcluded ?? this.isExcluded,
+    interestStoppedAt: interestStoppedAt.present
+        ? interestStoppedAt.value
+        : this.interestStoppedAt,
   );
   Transaction copyWithCompanion(TransactionsCompanion data) {
     return Transaction(
@@ -1069,6 +1113,9 @@ class Transaction extends DataClass implements Insertable<Transaction> {
       isExcluded: data.isExcluded.present
           ? data.isExcluded.value
           : this.isExcluded,
+      interestStoppedAt: data.interestStoppedAt.present
+          ? data.interestStoppedAt.value
+          : this.interestStoppedAt,
     );
   }
 
@@ -1089,7 +1136,8 @@ class Transaction extends DataClass implements Insertable<Transaction> {
           ..write('isInterestEntry: $isInterestEntry, ')
           ..write('isRecurringParent: $isRecurringParent, ')
           ..write('isPaid: $isPaid, ')
-          ..write('isExcluded: $isExcluded')
+          ..write('isExcluded: $isExcluded, ')
+          ..write('interestStoppedAt: $interestStoppedAt')
           ..write(')'))
         .toString();
   }
@@ -1111,6 +1159,7 @@ class Transaction extends DataClass implements Insertable<Transaction> {
     isRecurringParent,
     isPaid,
     isExcluded,
+    interestStoppedAt,
   );
   @override
   bool operator ==(Object other) =>
@@ -1130,7 +1179,8 @@ class Transaction extends DataClass implements Insertable<Transaction> {
           other.isInterestEntry == this.isInterestEntry &&
           other.isRecurringParent == this.isRecurringParent &&
           other.isPaid == this.isPaid &&
-          other.isExcluded == this.isExcluded);
+          other.isExcluded == this.isExcluded &&
+          other.interestStoppedAt == this.interestStoppedAt);
 }
 
 class TransactionsCompanion extends UpdateCompanion<Transaction> {
@@ -1149,6 +1199,7 @@ class TransactionsCompanion extends UpdateCompanion<Transaction> {
   final Value<bool> isRecurringParent;
   final Value<bool> isPaid;
   final Value<bool> isExcluded;
+  final Value<DateTime?> interestStoppedAt;
   final Value<int> rowid;
   const TransactionsCompanion({
     this.id = const Value.absent(),
@@ -1166,6 +1217,7 @@ class TransactionsCompanion extends UpdateCompanion<Transaction> {
     this.isRecurringParent = const Value.absent(),
     this.isPaid = const Value.absent(),
     this.isExcluded = const Value.absent(),
+    this.interestStoppedAt = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   TransactionsCompanion.insert({
@@ -1184,6 +1236,7 @@ class TransactionsCompanion extends UpdateCompanion<Transaction> {
     this.isRecurringParent = const Value.absent(),
     this.isPaid = const Value.absent(),
     this.isExcluded = const Value.absent(),
+    this.interestStoppedAt = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        customerId = Value(customerId),
@@ -1205,6 +1258,7 @@ class TransactionsCompanion extends UpdateCompanion<Transaction> {
     Expression<bool>? isRecurringParent,
     Expression<bool>? isPaid,
     Expression<bool>? isExcluded,
+    Expression<DateTime>? interestStoppedAt,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -1225,6 +1279,7 @@ class TransactionsCompanion extends UpdateCompanion<Transaction> {
       if (isRecurringParent != null) 'is_recurring_parent': isRecurringParent,
       if (isPaid != null) 'is_paid': isPaid,
       if (isExcluded != null) 'is_excluded': isExcluded,
+      if (interestStoppedAt != null) 'interest_stopped_at': interestStoppedAt,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -1245,6 +1300,7 @@ class TransactionsCompanion extends UpdateCompanion<Transaction> {
     Value<bool>? isRecurringParent,
     Value<bool>? isPaid,
     Value<bool>? isExcluded,
+    Value<DateTime?>? interestStoppedAt,
     Value<int>? rowid,
   }) {
     return TransactionsCompanion(
@@ -1264,6 +1320,7 @@ class TransactionsCompanion extends UpdateCompanion<Transaction> {
       isRecurringParent: isRecurringParent ?? this.isRecurringParent,
       isPaid: isPaid ?? this.isPaid,
       isExcluded: isExcluded ?? this.isExcluded,
+      interestStoppedAt: interestStoppedAt ?? this.interestStoppedAt,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -1320,6 +1377,9 @@ class TransactionsCompanion extends UpdateCompanion<Transaction> {
     if (isExcluded.present) {
       map['is_excluded'] = Variable<bool>(isExcluded.value);
     }
+    if (interestStoppedAt.present) {
+      map['interest_stopped_at'] = Variable<DateTime>(interestStoppedAt.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -1344,6 +1404,7 @@ class TransactionsCompanion extends UpdateCompanion<Transaction> {
           ..write('isRecurringParent: $isRecurringParent, ')
           ..write('isPaid: $isPaid, ')
           ..write('isExcluded: $isExcluded, ')
+          ..write('interestStoppedAt: $interestStoppedAt, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -3119,6 +3180,7 @@ typedef $$TransactionsTableCreateCompanionBuilder =
       Value<bool> isRecurringParent,
       Value<bool> isPaid,
       Value<bool> isExcluded,
+      Value<DateTime?> interestStoppedAt,
       Value<int> rowid,
     });
 typedef $$TransactionsTableUpdateCompanionBuilder =
@@ -3138,6 +3200,7 @@ typedef $$TransactionsTableUpdateCompanionBuilder =
       Value<bool> isRecurringParent,
       Value<bool> isPaid,
       Value<bool> isExcluded,
+      Value<DateTime?> interestStoppedAt,
       Value<int> rowid,
     });
 
@@ -3293,6 +3356,11 @@ class $$TransactionsTableFilterComposer
     builder: (column) => ColumnFilters(column),
   );
 
+  ColumnFilters<DateTime> get interestStoppedAt => $composableBuilder(
+    column: $table.interestStoppedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
   $$CustomersTableFilterComposer get customerId {
     final $$CustomersTableFilterComposer composer = $composerBuilder(
       composer: this,
@@ -3441,6 +3509,11 @@ class $$TransactionsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<DateTime> get interestStoppedAt => $composableBuilder(
+    column: $table.interestStoppedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   $$CustomersTableOrderingComposer get customerId {
     final $$CustomersTableOrderingComposer composer = $composerBuilder(
       composer: this,
@@ -3548,6 +3621,11 @@ class $$TransactionsTableAnnotationComposer
 
   GeneratedColumn<bool> get isExcluded => $composableBuilder(
     column: $table.isExcluded,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<DateTime> get interestStoppedAt => $composableBuilder(
+    column: $table.interestStoppedAt,
     builder: (column) => column,
   );
 
@@ -3672,6 +3750,7 @@ class $$TransactionsTableTableManager
                 Value<bool> isRecurringParent = const Value.absent(),
                 Value<bool> isPaid = const Value.absent(),
                 Value<bool> isExcluded = const Value.absent(),
+                Value<DateTime?> interestStoppedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => TransactionsCompanion(
                 id: id,
@@ -3689,6 +3768,7 @@ class $$TransactionsTableTableManager
                 isRecurringParent: isRecurringParent,
                 isPaid: isPaid,
                 isExcluded: isExcluded,
+                interestStoppedAt: interestStoppedAt,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -3709,6 +3789,7 @@ class $$TransactionsTableTableManager
                 Value<bool> isRecurringParent = const Value.absent(),
                 Value<bool> isPaid = const Value.absent(),
                 Value<bool> isExcluded = const Value.absent(),
+                Value<DateTime?> interestStoppedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => TransactionsCompanion.insert(
                 id: id,
@@ -3726,6 +3807,7 @@ class $$TransactionsTableTableManager
                 isRecurringParent: isRecurringParent,
                 isPaid: isPaid,
                 isExcluded: isExcluded,
+                interestStoppedAt: interestStoppedAt,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0

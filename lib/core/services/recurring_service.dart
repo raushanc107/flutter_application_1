@@ -60,6 +60,46 @@ class RecurringService {
     }
   }
 
+  /// Stops a recurring schedule. Charges already due are recorded first and
+  /// stay payable.
+  static Future<void> stop(AppDatabase db, String scheduleId) async {
+    await checkAndGenerateDueTransactions(db);
+    final schedule = await _find(db, scheduleId);
+    if (schedule == null) return;
+    await db.updateRecurringTransaction(schedule.copyWith(isActive: false));
+  }
+
+  /// Restarts a schedule without adding the charges skipped while stopped.
+  static Future<void> resume(AppDatabase db, String scheduleId) async {
+    final schedule = await _find(db, scheduleId);
+    if (schedule == null) return;
+
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    var last = schedule.lastGeneratedDate;
+    var next = last == null
+        ? DateTime(
+            schedule.startDate.year,
+            schedule.startDate.month,
+            schedule.startDate.day,
+          )
+        : _calculateNextDate(last, schedule.frequency);
+    while (next.isBefore(today)) {
+      last = next;
+      next = _calculateNextDate(next, schedule.frequency);
+    }
+
+    await db.updateRecurringTransaction(
+      schedule.copyWith(isActive: true, lastGeneratedDate: Value(last)),
+    );
+    await checkAndGenerateDueTransactions(db);
+  }
+
+  static Future<RecurringTransaction?> _find(AppDatabase db, String id) async {
+    final all = await db.getAllRecurringTransactions();
+    return all.where((r) => r.id == id).firstOrNull;
+  }
+
   static DateTime _calculateNextDate(DateTime current, String frequency) {
     switch (frequency) {
       case 'DAILY':

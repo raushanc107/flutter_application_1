@@ -185,6 +185,9 @@ class BackupService {
             parentTransactionId: drift.Value(
               txData['parentTransactionId'] as String?,
             ),
+            interestStoppedAt: drift.Value(
+              _parseDateTime(txData['interestStoppedAt']),
+            ),
             isInterestEntry: drift.Value(
               txData['isInterestEntry'] as bool? ?? false,
             ),

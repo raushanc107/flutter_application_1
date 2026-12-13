@@ -275,7 +275,10 @@ class PdfService {
         _cell(_d(loan.date)),
         _cell(ledger.loanLabel(loan)),
         _cell(_n(loan.amount), right: true),
-        _cell('${_rate(loan.interestRate!)}% $period - $kind'),
+        _cell(
+          '${_rate(loan.interestRate!)}% $period - $kind'
+          '${loan.interestStoppedAt == null ? '' : ' (stopped ${_d(loan.interestStoppedAt!)})'}',
+        ),
         _cell('${inR.length}', right: true),
         _cell(_n(charged), right: true),
         _cell(_n(paid), right: true, color: _green),
@@ -504,7 +507,8 @@ class PdfService {
           title: ledger.loanLabel(loan),
           info:
               'Principal ${_m(loan.amount)}   Rate ${_rate(loan.interestRate!)}% '
-              '${(loan.interestPeriod ?? 'MONTHLY').toLowerCase()}',
+              '${(loan.interestPeriod ?? 'MONTHLY').toLowerCase()}'
+              '${loan.interestStoppedAt == null ? '' : ' (stopped)'}',
           items: items,
         ),
       );
@@ -1043,8 +1047,21 @@ class _Ledger {
 
   _Ledger(List<Transaction> all) {
     byId = {for (final t in all) t.id: t};
-    txs = all.where((t) => !t.isRecurringParent && !t.isExcluded).toList()
-      ..sort((a, b) => a.date.compareTo(b.date));
+    // `all` arrives oldest first. List.sort is not stable, so fall back to
+    // that position when two entries share a timestamp.
+    final visible = all
+        .where((t) => !t.isRecurringParent && !t.isExcluded)
+        .toList();
+    final position = {
+      for (var i = 0; i < visible.length; i++) visible[i].id: i,
+    };
+    txs = [...visible]
+      ..sort((a, b) {
+        final byDate = a.date.compareTo(b.date);
+        return byDate != 0
+            ? byDate
+            : position[a.id]!.compareTo(position[b.id]!);
+      });
 
     loans = txs
         .where(
