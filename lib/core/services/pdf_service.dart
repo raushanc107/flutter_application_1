@@ -513,6 +513,28 @@ class PdfService {
         ),
       );
     }
+    // Interest whose loan no longer has a rate is still owed.
+    final listed = {
+      for (final g in loanBlocks)
+        for (final t in g.items) t.id,
+    };
+    final orphans = <String?, List<Transaction>>{};
+    for (final t in ledger.txs) {
+      if (ledger.kindOf(t) == _Kind.interest &&
+          pending(t) &&
+          !listed.contains(t.id)) {
+        orphans.putIfAbsent(t.parentTransactionId, () => []).add(t);
+      }
+    }
+    for (final e in orphans.entries) {
+      loanBlocks.add(
+        _DueGroup(
+          title: _desc(ledger.byId[e.key]?.notes, 'Interest'),
+          info: '',
+          items: e.value,
+        ),
+      );
+    }
     // Pending recurring grouped by rule
     final recBlocks = <_DueGroup>[];
     for (final g in ledger.recurringGroups) {

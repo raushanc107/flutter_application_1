@@ -191,4 +191,76 @@ void main() {
     await service.checkAndGenerateInterest();
     expect(await count(), before);
   });
+
+  group('turning interest off', () {
+    late AppDatabase db;
+    late InterestService service;
+
+    setUp(() async {
+      db = AppDatabase(NativeDatabase.memory());
+      service = InterestService(db);
+      await db.insertCustomer(
+        CustomersCompanion.insert(id: 'c', name: 'C', phoneNumber: ''),
+      );
+      final now = DateTime.now();
+      await db.insertTransaction(
+        TransactionsCompanion.insert(
+          id: 'loan',
+          customerId: 'c',
+          amount: 1000,
+          type: 'GAVE',
+          date: Value(DateTime(now.year, now.month - 3, now.day)),
+          interestRate: const Value(2),
+          interestPeriod: const Value('MONTHLY'),
+        ),
+      );
+      await service.checkAndGenerateInterest();
+    });
+    tearDown(() => db.close());
+
+    Future<Transaction> loan() async => (await db.getTransactionById('loan'))!;
+    Future<List<Transaction>> entries() async =>
+        service.interestEntriesOf(await loan());
+    Future<double> balance() async =>
+        (await db.getCustomerById('c'))!.currentBalance;
+
+    test('stop keeps every entry and the rate', () async {
+      final before = (await entries()).length;
+      await service.turnOffInterest(await loan(), remove: false);
+      expect((await entries()).length, before);
+      expect((await loan()).interestRate, 2);
+      expect((await loan()).interestStoppedAt, isNotNull);
+    });
+
+    test('remove with nothing paid leaves a normal entry', () async {
+      await service.turnOffInterest(await loan(), remove: true);
+      expect(await entries(), isEmpty);
+      expect((await loan()).interestRate, isNull);
+      expect(await balance(), 1000);
+    });
+
+    test('remove never deletes paid interest', () async {
+      final first = (await entries()).first;
+      await db.updateTransaction(first.copyWith(isPaid: true));
+      await service.turnOffInterest(await loan(), remove: true);
+      expect((await entries()).single.id, first.id);
+      expect((await loan()).interestStoppedAt, isNotNull);
+      expect(await balance(), 1000);
+    });
+
+    test('a loan whose rate was already dropped can be repaired', () async {
+      final before = (await entries()).length;
+      await db.updateTransaction(
+        (await loan()).copyWith(
+          interestRate: const Value(null),
+          interestPeriod: const Value(null),
+        ),
+      );
+      await service.turnOffInterest(await loan(), remove: false);
+      expect((await entries()).length, before);
+      expect((await loan()).interestRate, 2);
+      expect((await loan()).interestPeriod, 'MONTHLY');
+      expect((await loan()).interestStoppedAt, isNotNull);
+    });
+  });
 }

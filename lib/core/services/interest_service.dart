@@ -80,6 +80,76 @@ class InterestService {
     await checkAndGenerateInterest();
   }
 
+  Future<List<Transaction>> interestEntriesOf(Transaction loan) async {
+    final all = await _db.getTransactionsForCustomer(loan.customerId);
+    return all
+        .where(
+          (t) =>
+              t.parentTransactionId == loan.id && (t.isInterestEntry ?? false),
+        )
+        .toList();
+  }
+
+  /// Turns interest off on a loan that has already been charged.
+  ///
+  /// With [remove] false, interest is only stopped: every entry stays.
+  /// With [remove] true, unpaid entries are deleted as added by mistake. Paid
+  /// ones are never deleted; if there are any, the loan stays as a stopped loan
+  /// so they still have something to belong to.
+  Future<void> turnOffInterest(Transaction loan, {required bool remove}) async {
+    var current = await _db.getTransactionById(loan.id);
+    if (current == null) return;
+    var entries = await interestEntriesOf(current);
+
+    if (remove) {
+      for (final entry in entries.where((t) => !t.isPaid)) {
+        await _db.deleteTransaction(entry);
+      }
+      entries = entries.where((t) => t.isPaid).toList();
+      if (entries.isEmpty) {
+        await _db.updateTransaction(
+          current.copyWith(
+            interestRate: const Value(null),
+            interestPeriod: const Value(null),
+            lastInterestCalculatedDate: const Value(null),
+            interestStoppedAt: const Value(null),
+          ),
+        );
+        await _db.recalculateAllBalances();
+        return;
+      }
+    } else if (current.interestRate != null) {
+      await stopInterest(current);
+      return;
+    }
+
+    // Either paid history remains, or an earlier edit already dropped the rate.
+    final latest = entries.isEmpty ? null : entries.last;
+    await _db.updateTransaction(
+      current.copyWith(
+        interestRate: Value(current.interestRate ?? _rateFrom(current, latest)),
+        interestPeriod: Value(current.interestPeriod ?? _periodFrom(latest)),
+        interestStoppedAt: Value(current.interestStoppedAt ?? DateTime.now()),
+      ),
+    );
+    await _db.recalculateAllBalances();
+  }
+
+  /// Entry notes read "Interest (2.0% Monthly) for ...".
+  double? _rateFrom(Transaction loan, Transaction? entry) {
+    if (entry == null || loan.amount == 0) return null;
+    final match = RegExp(r'\(([0-9.]+)%').firstMatch(entry.notes ?? '');
+    return double.tryParse(match?.group(1) ?? '') ??
+        entry.amount * 100 / loan.amount;
+  }
+
+  String _periodFrom(Transaction? entry) {
+    final note = entry?.notes ?? '';
+    if (note.contains('% Daily')) return 'DAILY';
+    if (note.contains('% Yearly')) return 'YEARLY';
+    return 'MONTHLY';
+  }
+
   /// The date up to which [loan] has already been charged. Existing interest
   /// entries count too, so losing or changing the stored calculation date can
   /// never add the same interest twice.

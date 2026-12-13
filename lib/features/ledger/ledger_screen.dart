@@ -3290,6 +3290,34 @@ class _LedgerScreenState extends State<LedgerScreen> {
     key,
   );
 
+  /// How to turn interest off: false stops it, true removes it, null cancels.
+  Future<bool?> _askTurnOffInterest(BuildContext context) {
+    return showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(_text('turn_off_interest_title')),
+        content: Text(_text('turn_off_interest_msg')),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: Text(_text('cancel')),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            style: TextButton.styleFrom(
+              foregroundColor: const Color(0xFFEF4444),
+            ),
+            child: Text(_text('remove_interest')),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: Text(_text('stop_interest')),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<bool> _confirmStop(String titleKey, String messageKey) async {
     final confirmed = await showDialog<bool>(
       context: context,
@@ -4196,18 +4224,53 @@ class _LedgerScreenState extends State<LedgerScreen> {
                       );
                       await _recalculateBalance(database);
                     } else {
-                      await database.updateTransaction(
-                        existingTransaction.copyWith(
-                          amount: amount,
-                          date: finalDateTime,
-                          notes: drift.Value(notes),
-                          interestRate: drift.Value(interestRate),
-                          interestPeriod: drift.Value(
-                            isInterestEnabled ? interestPeriod : null,
+                      final service = InterestService(database);
+                      final charged =
+                          !isInterestEnabled &&
+                          (await service.interestEntriesOf(
+                            existingTransaction,
+                          )).isNotEmpty;
+                      if (charged) {
+                        if (!context.mounted) return;
+                        final remove = await _askTurnOffInterest(context);
+                        if (remove == null) return;
+                        await service.turnOffInterest(
+                          existingTransaction,
+                          remove: remove,
+                        );
+                        // Rate and period were settled above; save the rest.
+                        final current = await database.getTransactionById(
+                          existingTransaction.id,
+                        );
+                        if (current != null) {
+                          await database.updateTransaction(
+                            current.copyWith(
+                              amount: amount,
+                              date: finalDateTime,
+                              notes: drift.Value(notes),
+                              isExcluded: isExcluded,
+                            ),
+                          );
+                        }
+                      } else {
+                        await database.updateTransaction(
+                          existingTransaction.copyWith(
+                            amount: amount,
+                            date: finalDateTime,
+                            notes: drift.Value(notes),
+                            interestRate: drift.Value(interestRate),
+                            interestPeriod: drift.Value(
+                              isInterestEnabled ? interestPeriod : null,
+                            ),
+                            interestStoppedAt: isInterestEnabled
+                                ? drift.Value(
+                                    existingTransaction.interestStoppedAt,
+                                  )
+                                : const drift.Value(null),
+                            isExcluded: isExcluded,
                           ),
-                          isExcluded: isExcluded,
-                        ),
-                      );
+                        );
+                      }
                     }
                   } else {
                     if (isRecurring) {

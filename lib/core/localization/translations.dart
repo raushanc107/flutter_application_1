@@ -135,6 +135,10 @@ class AppTranslations {
       'stop_recurring_msg':
           'No new entries will be added. Entries already due stay payable.',
       'stop_action': 'Stop',
+      'turn_off_interest_title': 'Turn off interest',
+      'turn_off_interest_msg':
+          'Stop: keeps the interest already added and adds no more.\n\nRemove: for interest added by mistake. Deletes unpaid interest entries; paid ones are kept.',
+      'remove_interest': 'Remove interest',
       'no_transactions': 'No transactions yet.',
       'add_transaction_gave': 'Add Transaction (You Gave)',
       'add_transaction_got': 'Add Transaction (You Got)',
@@ -334,6 +338,10 @@ class AppTranslations {
       'stop_recurring_msg':
           'नई प्रविष्टियाँ नहीं जुड़ेंगी। बकाया प्रविष्टियाँ देय रहेंगी।',
       'stop_action': 'बंद करें',
+      'turn_off_interest_title': 'ब्याज बंद करें',
+      'turn_off_interest_msg':
+          'बंद करें: जुड़ा हुआ ब्याज रहेगा, नया नहीं जुड़ेगा।\n\nहटाएँ: गलती से जुड़े ब्याज के लिए। बकाया ब्याज प्रविष्टियाँ हट जाएँगी; भुगतान वाली रहेंगी।',
+      'remove_interest': 'ब्याज हटाएँ',
       'no_transactions': 'अभी तक कोई लेनदेन नहीं।',
       'add_transaction_gave': 'लेनदेन जोड़ें (आपने दिया)',
       'add_transaction_got': 'लेनदेन जोड़ें (आपको मिला)',
@@ -532,6 +540,10 @@ class AppTranslations {
       'stop_recurring_msg':
           'Nayi entry nahi judegi. Baaki entries deni rahengi.',
       'stop_action': 'Band karein',
+      'turn_off_interest_title': 'Byaj band karein',
+      'turn_off_interest_msg':
+          'Band: juda hua byaj rahega, naya nahi judega.\n\nHatayein: galti se jude byaj ke liye. Baaki byaj entries delete hongi; paid entries rahengi.',
+      'remove_interest': 'Byaj hatayein',
       'no_transactions': 'Koi transaction nahi hai.',
       'add_transaction_gave': 'Transaction Jodein (Aapne Diya)',
       'add_transaction_got': 'Transaction Jodein (Aapko Mila)',
