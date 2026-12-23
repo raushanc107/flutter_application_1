@@ -316,6 +316,30 @@ class SettingsScreen extends StatelessWidget {
                       ),
                       const _Divider(),
                       _buildSettingItem(
+                        icon: Icons.privacy_tip_outlined,
+                        label: AppTranslations.get(
+                          languageProvider.locale.languageCode,
+                          'privacy_label',
+                        ),
+                        description: AppTranslations.get(
+                          languageProvider.locale.languageCode,
+                          'privacy_desc',
+                        ),
+                        isDark: isDark,
+                        onTap: () => launchUrl(
+                          Uri.parse(
+                            'https://raushanc107.github.io/khatabook/privacy-policy.html',
+                          ),
+                          mode: LaunchMode.inAppBrowserView,
+                        ),
+                        trailing: const Icon(
+                          Icons.open_in_new,
+                          size: 18,
+                          color: Color(0xFF9CA3AF),
+                        ),
+                      ),
+                      const _Divider(),
+                      _buildSettingItem(
                         icon: Icons.help_outline,
                         label: AppTranslations.get(
                           languageProvider.locale.languageCode,
