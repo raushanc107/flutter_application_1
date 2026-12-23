@@ -1,13 +1,15 @@
-import 'package:drift/drift.dart';
+import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:intl/intl.dart';
 import 'package:khatabook/core/database/database.dart';
 import 'package:khatabook/core/providers/language_provider.dart';
+import 'package:khatabook/features/ledger/ledger_model.dart';
 import 'package:khatabook/features/ledger/ledger_screen.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+const customerId = 'ledger-customer';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -17,115 +19,81 @@ void main() {
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
     database = AppDatabase(NativeDatabase.memory());
-  });
-
-  void expectDarkCardSurface(WidgetTester tester, Finder finder) {
-    final decoration =
-        tester.widget<Container>(finder).decoration! as BoxDecoration;
-    expect(decoration.color, const Color(0xFF1E293B).withValues(alpha: 0.6));
-    expect(decoration.borderRadius, BorderRadius.circular(20));
-    expect(
-      decoration.border!.top.color,
-      const Color(0xFF334155).withValues(alpha: 0.3),
+    await database.insertCustomer(
+      const CustomersCompanion(
+        id: Value(customerId),
+        name: Value('Ashish'),
+        phoneNumber: Value(''),
+      ),
     );
-    expect(decoration.boxShadow, hasLength(1));
-  }
+  });
 
   tearDown(() async {
     await database.close();
   });
 
-  testWidgets('ledger tabs filter normal and advance transactions', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(800, 1100);
+  Future<void> add(
+    String id,
+    double amount,
+    DateTime date, {
+    String type = 'GAVE',
+    String? parent,
+    double? rate,
+    bool interestEntry = false,
+    bool paid = false,
+    bool recurringParent = false,
+    String? note,
+    DateTime? calculated,
+  }) => database.insertTransaction(
+    TransactionsCompanion(
+      id: Value(id),
+      customerId: const Value(customerId),
+      amount: Value(amount),
+      type: Value(type),
+      date: Value(date),
+      notes: Value(note ?? id),
+      parentTransactionId: Value(parent),
+      interestRate: Value(rate),
+      interestPeriod: Value(rate == null ? null : 'MONTHLY'),
+      lastInterestCalculatedDate: Value(calculated),
+      isInterestEntry: Value(interestEntry),
+      isPaid: Value(paid),
+      isRecurringParent: Value(recurringParent),
+    ),
+  );
+
+  /// A plain entry, a loan with one paid and one pending month, then money back.
+  Future<void> addLoan() async {
+    final now = DateTime.now();
+    await add('udhaar', 8000, DateTime(now.year, now.month - 6, 14));
+    final loanDate = DateTime(now.year, now.month - 3, 1, 9);
+    final charged = DateTime(now.year, now.month, 1);
+    await add('loan', 50000, loanDate, rate: 2, calculated: charged);
+    await add(
+      'paid-month',
+      1000,
+      DateTime(now.year, now.month - 1, 1),
+      parent: 'loan',
+      interestEntry: true,
+      paid: true,
+    );
+    await add(
+      'due-month',
+      1000,
+      charged,
+      parent: 'loan',
+      interestEntry: true,
+      note: 'Interest (2.0% Monthly) for October ${now.year}',
+    );
+    await add('return', 40000, now, type: 'GOT');
+  }
+
+  Future<void> open(WidgetTester tester) async {
+    tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    final now = DateTime.now();
-    final interestDate = DateTime(now.year, now.month, now.day - 1, 9);
-    final recurringDate = DateTime(now.year, now.month, now.day - 2, 10, 30);
-    const customerId = 'ledger-filter-customer';
-
-    await database.insertCustomer(
-      const CustomersCompanion(
-        id: Value(customerId),
-        name: Value('Filter Customer'),
-        phoneNumber: Value(''),
-      ),
-    );
-    await database.insertTransaction(
-      TransactionsCompanion(
-        id: const Value('ledger-filter-normal'),
-        customerId: const Value(customerId),
-        amount: const Value(500),
-        type: const Value('GOT'),
-        date: Value(now),
-        notes: const Value('Cash transaction'),
-      ),
-    );
-    await database.insertTransaction(
-      TransactionsCompanion(
-        id: const Value('ledger-filter-interest'),
-        customerId: const Value(customerId),
-        amount: const Value(1000),
-        type: const Value('GAVE'),
-        date: Value(interestDate),
-        notes: const Value('Interest loan'),
-        interestRate: const Value(1),
-        interestPeriod: const Value('MONTHLY'),
-        lastInterestCalculatedDate: Value(now),
-      ),
-    );
-    await database.insertTransaction(
-      TransactionsCompanion(
-        id: const Value('ledger-filter-interest-child'),
-        customerId: const Value(customerId),
-        parentTransactionId: const Value('ledger-filter-interest'),
-        amount: const Value(250),
-        type: const Value('GAVE'),
-        date: Value(interestDate.add(const Duration(days: 1))),
-        notes: const Value('Interest for the month'),
-        isInterestEntry: const Value(true),
-      ),
-    );
-    await database.insertTransaction(
-      TransactionsCompanion(
-        id: const Value('ledger-filter-recurring'),
-        customerId: const Value(customerId),
-        amount: const Value(0),
-        type: const Value('GAVE'),
-        date: Value(recurringDate),
-        notes: const Value('Monthly rent'),
-        isRecurringParent: const Value(true),
-      ),
-    );
-    await database.insertTransaction(
-      TransactionsCompanion(
-        id: const Value('ledger-filter-recurring-child'),
-        customerId: const Value(customerId),
-        parentTransactionId: const Value('ledger-filter-recurring'),
-        amount: const Value(2000),
-        type: const Value('GAVE'),
-        date: Value(recurringDate.add(const Duration(days: 1))),
-        notes: const Value('Scheduled rent payment'),
-      ),
-    );
-    await database.insertRecurringTransaction(
-      RecurringTransactionsCompanion(
-        id: const Value('ledger-filter-recurring-config'),
-        customerId: const Value(customerId),
-        amount: const Value(2000),
-        type: const Value('GAVE'),
-        frequency: const Value('MONTHLY'),
-        startDate: Value(recurringDate),
-        note: const Value('Monthly rent'),
-        lastGeneratedDate: Value(recurringDate),
-        linkedTransactionId: const Value('ledger-filter-recurring'),
-      ),
-    );
     final customer = await database.getCustomerById(customerId);
-
     await tester.pumpWidget(
       MultiProvider(
         providers: [
@@ -139,686 +107,178 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+  }
 
-    expect(find.text('Cash transaction'), findsOneWidget);
-    expect(find.text('Interest loan'), findsOneWidget);
-    expect(find.text('Monthly rent'), findsOneWidget);
-    expect(find.text('YOU GOT ₹'), findsOneWidget);
-    expect(
-      find.text(DateFormat('hh:mm a').format(interestDate)),
-      findsOneWidget,
-    );
-    expect(
-      find.text(DateFormat('hh:mm a').format(recurringDate)),
-      findsOneWidget,
-    );
-    expect(find.byIcon(Icons.percent), findsOneWidget);
-    expect(find.byIcon(Icons.repeat), findsOneWidget);
-    for (final transactionId in [
-      'ledger-filter-normal',
-      'ledger-filter-interest',
-      'ledger-filter-recurring',
-    ]) {
-      expect(
-        find.byKey(ValueKey('running-balance-$transactionId')),
-        findsOneWidget,
-      );
-    }
-    for (final entry in [
-      ('ledger-filter-normal', '₹500'),
-      ('ledger-filter-interest', '₹1,000'),
-      ('ledger-filter-recurring', '₹0'),
-    ]) {
-      expect(
-        find.descendant(
-          of: find.byKey(ValueKey('running-balance-${entry.$1}')),
-          matching: find.text(entry.$2),
-        ),
-        findsOneWidget,
-      );
-    }
-    for (final transactionId in [
-      'ledger-filter-interest',
-      'ledger-filter-recurring',
-    ]) {
-      final date = tester.getRect(
-        find.byKey(ValueKey('special-date-day-$transactionId')),
-      );
-      final badge = tester.getRect(
-        find.byKey(ValueKey('special-date-badge-$transactionId')),
-      );
-      expect(date.overlaps(badge), isFalse);
-    }
-
-    await tester.tap(find.byKey(const ValueKey('ledger-filter-normal')));
-    await tester.pumpAndSettle();
-
-    expect(find.text('Cash transaction'), findsOneWidget);
-    expect(find.text('Interest loan'), findsNothing);
-    expect(find.text('Monthly rent'), findsNothing);
-    expect(
-      find.descendant(
-        of: find.byKey(const ValueKey('running-balance-ledger-filter-normal')),
-        matching: find.text('₹500'),
-      ),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(
-        of: find.byKey(const ValueKey('running-balance-ledger-filter-normal')),
-        matching: find.text('YOU\'LL GIVE'),
-      ),
-      findsOneWidget,
-    );
-
-    await tester.tap(find.byKey(const ValueKey('ledger-filter-advance')));
-    await tester.pumpAndSettle();
-
-    expect(find.text('Cash transaction'), findsNothing);
-    expect(find.text('Interest loan'), findsOneWidget);
-    expect(find.text('Monthly rent'), findsOneWidget);
-    expect(
-      find.descendant(
-        of: find.byKey(
-          const ValueKey('running-balance-ledger-filter-interest'),
-        ),
-        matching: find.text('₹1,000'),
-      ),
-      findsOneWidget,
-    );
-
-    await tester.tap(find.byKey(const ValueKey('ledger-filter-all')));
-    await tester.pumpAndSettle();
-
-    expect(find.text('Cash transaction'), findsOneWidget);
-    expect(find.text('Interest loan'), findsOneWidget);
-    expect(find.text('Monthly rent'), findsOneWidget);
-    expect(
-      find.descendant(
-        of: find.byKey(const ValueKey('running-balance-ledger-filter-normal')),
-        matching: find.text('₹500'),
-      ),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(
-        of: find.byKey(
-          const ValueKey('running-balance-ledger-filter-interest'),
-        ),
-        matching: find.text('₹1,000'),
-      ),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(
-        of: find.byKey(
-          const ValueKey('running-balance-ledger-filter-recurring'),
-        ),
-        matching: find.text('₹0'),
-      ),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(
-        of: find.byKey(const ValueKey('running-balance-ledger-filter-normal')),
-        matching: find.text('₹500'),
-      ),
-      findsOneWidget,
-    );
+  Future<void> close(WidgetTester tester) async {
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(seconds: 1));
+  }
+
+  Finder byKey(String key) => find.byKey(ValueKey(key));
+
+  String textOf(WidgetTester tester, String key) =>
+      tester.widget<Text>(byKey(key)).data!;
+
+  testWidgets('one row per loan, and balances end at the total', (
+    tester,
+  ) async {
+    await addLoan();
+    await open(tester);
+
+    expect(textOf(tester, 'ledger-total'), '₹19,000');
+    expect(textOf(tester, 'ledger-balance-return'), 'Bal ₹19,000');
+    expect(textOf(tester, 'ledger-balance-loan'), 'Bal ₹59,000');
+    expect(textOf(tester, 'ledger-balance-udhaar'), 'Bal ₹8,000');
+    // Charges are inside the loan, not rows of their own.
+    expect(byKey('ledger-row-due-month'), findsNothing);
+    expect(byKey('ledger-row-paid-month'), findsNothing);
+    expect(find.textContaining('2% monthly · next '), findsOneWidget);
+    expect(find.text('₹1,000 pending'), findsOneWidget);
+    expect(find.textContaining('interest & rent pending'), findsOneWidget);
+    await close(tester);
   });
 
-  testWidgets(
-    'interest entry shows due summary and paid action in ledger card',
-    (tester) async {
-      final now = DateTime.now();
-      const customerId = 'interest-card-customer';
-      const parentId = 'interest-card-parent';
-      const interestId = 'interest-card-record';
+  testWidgets('loan details show one upcoming line and mark a month paid', (
+    tester,
+  ) async {
+    await addLoan();
+    await open(tester);
 
-      await database.insertCustomer(
-        const CustomersCompanion(
-          id: Value(customerId),
-          name: Value('Test Customer'),
-          phoneNumber: Value(''),
-        ),
-      );
-      await database.insertTransaction(
-        TransactionsCompanion(
-          id: const Value(parentId),
-          customerId: const Value(customerId),
-          amount: const Value(1000),
-          type: const Value('GAVE'),
-          date: Value(now.subtract(const Duration(days: 40))),
-          notes: const Value('Loan'),
-          interestRate: const Value(2),
-          interestPeriod: const Value('MONTHLY'),
-          lastInterestCalculatedDate: Value(
-            now.subtract(const Duration(days: 2)),
+    await tester.tap(byKey('ledger-row-loan'));
+    await tester.pumpAndSettle();
+
+    expect(byKey('sheet-upcoming'), findsOneWidget);
+    expect(find.textContaining(' / ₹1,000'), findsOneWidget);
+    expect(find.text('till today'), findsOneWidget);
+    expect(find.text('Pending · ₹1,000'), findsOneWidget);
+    expect(find.text('Paid history · ₹1,000'), findsOneWidget);
+    expect(find.text('Interest for October'), findsOneWidget);
+    expect(find.text('You gave'), findsOneWidget);
+
+    await tester.tap(byKey('mark-paid-due-month'));
+    await tester.pumpAndSettle();
+
+    expect((await database.getTransactionById('due-month'))!.isPaid, isTrue);
+    expect(find.text('Paid history · ₹2,000'), findsOneWidget);
+    expect(find.textContaining('Pending ·'), findsNothing);
+    expect(textOf(tester, 'ledger-total'), '₹18,000');
+    await close(tester);
+  });
+
+  testWidgets('filter hides rows without changing balances', (tester) async {
+    await addLoan();
+    await open(tester);
+
+    Future<void> choose(String name) async {
+      await tester.tap(byKey('ledger-filter'));
+      await tester.pumpAndSettle();
+      await tester.tap(byKey('ledger-filter-$name'));
+      await tester.pumpAndSettle();
+    }
+
+    await choose('normal');
+    expect(byKey('ledger-row-loan'), findsNothing);
+    expect(textOf(tester, 'ledger-balance-return'), 'Bal ₹19,000');
+
+    await choose('advance');
+    expect(byKey('ledger-row-return'), findsNothing);
+    expect(textOf(tester, 'ledger-balance-loan'), 'Bal ₹59,000');
+    await close(tester);
+  });
+
+  testWidgets('entry and balance sheets', (tester) async {
+    await addLoan();
+    await open(tester);
+
+    await tester.tap(byKey('ledger-row-return'));
+    await tester.pumpAndSettle();
+    expect(find.text('You got'), findsOneWidget);
+    expect(find.text('Balance after'), findsOneWidget);
+    await tester.tap(byKey('sheet-paid'));
+    await tester.pumpAndSettle();
+    expect((await database.getTransactionById('return'))!.isPaid, isTrue);
+    expect(find.text('Mark unpaid'), findsOneWidget);
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
+
+    await tester.tap(byKey('ledger-hero'));
+    await tester.pumpAndSettle();
+    expect(find.text('Total to get ₹59,000'), findsOneWidget);
+    expect(find.text('Loans and entries'), findsOneWidget);
+    await tester.tap(byKey('summary-item-loan'));
+    await tester.pumpAndSettle();
+    expect(byKey('sheet-upcoming'), findsOneWidget);
+    await close(tester);
+  });
+
+  testWidgets('the balance moves into the top bar on scroll', (tester) async {
+    final now = DateTime.now();
+    for (var i = 0; i < 20; i++) {
+      await add('entry-$i', 100, now.subtract(Duration(days: i)));
+    }
+    await open(tester);
+
+    double heroOpacity() => tester
+        .widget<AnimatedOpacity>(
+          find.ancestor(
+            of: byKey('ledger-hero'),
+            matching: find.byType(AnimatedOpacity),
           ),
-        ),
-      );
-      await database.insertTransaction(
-        TransactionsCompanion(
-          id: const Value(interestId),
-          customerId: const Value(customerId),
-          amount: const Value(20),
-          type: const Value('GAVE'),
-          date: Value(now.subtract(const Duration(days: 2))),
-          notes: const Value('Interest for October'),
-          isInterestEntry: const Value(true),
-          parentTransactionId: const Value(parentId),
-        ),
-      );
-      await database.insertTransaction(
-        TransactionsCompanion(
-          id: const Value('interest-card-paid-record'),
-          customerId: const Value(customerId),
-          amount: const Value(15),
-          type: const Value('GAVE'),
-          date: Value(now.subtract(const Duration(days: 20))),
-          notes: const Value('Interest for September'),
-          isInterestEntry: const Value(true),
-          parentTransactionId: const Value(parentId),
-          isPaid: const Value(true),
-        ),
-      );
-      final customer = await database.getCustomerById(customerId);
+        )
+        .opacity;
 
-      await tester.pumpWidget(
-        MultiProvider(
-          providers: [
-            Provider<AppDatabase>.value(value: database),
-            ChangeNotifierProvider(create: (_) => LanguageProvider()),
-          ],
-          child: MaterialApp(
-            theme: ThemeData.dark(),
-            home: LedgerScreen(customer: customer!),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      expectDarkCardSurface(
-        tester,
-        find.byKey(const ValueKey('interest-card-interest-card-parent')),
-      );
-      expect(
-        find.byKey(const ValueKey('summary-row-interest')),
-        findsOneWidget,
-      );
-      expect(find.byKey(const ValueKey('summary-row-normal')), findsNothing);
-      expect(find.byKey(const ValueKey('summary-row-recurring')), findsNothing);
-      expect(find.text('2.0% Monthly'), findsOneWidget);
-      expect(find.byIcon(Icons.percent), findsOneWidget);
-      expect(find.textContaining('Interest due'), findsNWidgets(2));
-      expect(find.text('Mark as Paid'), findsOneWidget);
-      expect(find.text('YOU GOT ₹'), findsOneWidget);
-      expect(
-        find.text(
-          DateFormat('hh:mm a').format(now.subtract(const Duration(days: 40))),
-        ),
-        findsOneWidget,
-      );
-
-      await tester.tap(find.text('Loan'));
-      await tester.pumpAndSettle();
-
-      expect(find.text('OVERDUE'), findsOneWidget);
-      expect(find.text('November Interest'), findsOneWidget);
-      expect(find.text('Overdue interest'), findsOneWidget);
-      expect(find.text('Interest for October'), findsOneWidget);
-      expect(find.text('Mark as Paid'), findsNWidgets(2));
-      expect(find.text('Paid history · ₹15'), findsOneWidget);
-      final paidInterestRow = find.byKey(
-        const ValueKey('interest-paid-interest-card-paid-record'),
-      );
-      expect(paidInterestRow, findsOneWidget);
-      expect(
-        find.descendant(of: paidInterestRow, matching: find.text('PAID')),
-        findsOneWidget,
-      );
-      expect(
-        tester
-            .widget<Text>(
-              find.descendant(of: paidInterestRow, matching: find.text('₹15')),
-            )
-            .style
-            ?.decoration,
-        TextDecoration.lineThrough,
-      );
-      expect(find.textContaining('Next'), findsWidgets);
-      expect(
-        tester
-            .getTopLeft(
-              find.byKey(const ValueKey('interest-next-interest-card-parent')),
-            )
-            .dy,
-        lessThan(tester.getTopLeft(find.text('Overdue interest')).dy),
-      );
-
-      await tester.drag(find.text('Loan'), const Offset(0, -250));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Mark as Paid').last);
-      await tester.pumpAndSettle();
-
-      final paidRecord = await database.getTransactionById(interestId);
-      expect(paidRecord?.isPaid, isTrue);
-      expect(find.text('Paid history · ₹35'), findsOneWidget);
-      expect(
-        find.byKey(const ValueKey('interest-paid-interest-card-paid-record')),
-        findsOneWidget,
-      );
-
-      await tester.pumpWidget(const SizedBox.shrink());
-      await tester.pump(const Duration(seconds: 1));
-    },
-  );
-
-  testWidgets('recurring parent uses the scheduled payment card', (
-    tester,
-  ) async {
-    final now = DateTime.now();
-    const customerId = 'recurring-card-customer';
-    const parentId = 'recurring-card-parent';
-    const recurringId = 'recurring-card-schedule';
-    const recordId = 'recurring-card-record';
-    const paidRecordId = 'recurring-card-paid-record';
-    final lastGeneratedDate = now.subtract(const Duration(days: 2));
-
-    await database.insertCustomer(
-      const CustomersCompanion(
-        id: Value(customerId),
-        name: Value('Recurring Customer'),
-        phoneNumber: Value(''),
-      ),
-    );
-    await database.insertTransaction(
-      TransactionsCompanion(
-        id: const Value(parentId),
-        customerId: const Value(customerId),
-        amount: const Value(0),
-        type: const Value('GAVE'),
-        date: Value(now.subtract(const Duration(days: 40))),
-        notes: const Value('Monthly Rent'),
-        isRecurringParent: const Value(true),
-      ),
-    );
-    await database.insertRecurringTransaction(
-      RecurringTransactionsCompanion(
-        id: const Value(recurringId),
-        customerId: const Value(customerId),
-        amount: const Value(3000),
-        type: const Value('GAVE'),
-        frequency: const Value('MONTHLY'),
-        startDate: Value(now.subtract(const Duration(days: 40))),
-        note: const Value('Monthly Rent'),
-        lastGeneratedDate: Value(lastGeneratedDate),
-        linkedTransactionId: const Value(parentId),
-      ),
-    );
-    await database.insertTransaction(
-      TransactionsCompanion(
-        id: const Value(recordId),
-        customerId: const Value(customerId),
-        amount: const Value(3000),
-        type: const Value('GAVE'),
-        date: Value(lastGeneratedDate),
-        notes: const Value('Monthly Rent - October'),
-        parentTransactionId: const Value(parentId),
-      ),
-    );
-    await database.insertTransaction(
-      TransactionsCompanion(
-        id: const Value(paidRecordId),
-        customerId: const Value(customerId),
-        amount: const Value(1500),
-        type: const Value('GAVE'),
-        date: Value(lastGeneratedDate.subtract(const Duration(days: 30))),
-        notes: const Value('September Rent'),
-        parentTransactionId: const Value(parentId),
-        isPaid: const Value(true),
-      ),
-    );
-    final customer = await database.getCustomerById(customerId);
-
-    await tester.pumpWidget(
-      MultiProvider(
-        providers: [
-          Provider<AppDatabase>.value(value: database),
-          ChangeNotifierProvider(create: (_) => LanguageProvider()),
-        ],
-        child: MaterialApp(
-          theme: ThemeData.dark(),
-          home: LedgerScreen(customer: customer!),
-        ),
-      ),
-    );
+    expect(heroOpacity(), 1);
+    await tester.drag(find.byType(ListView), const Offset(0, -130));
     await tester.pumpAndSettle();
-
-    expectDarkCardSurface(
-      tester,
-      find.byKey(const ValueKey('recurring-card-recurring-card-parent')),
-    );
-    expect(find.text('Monthly Rent'), findsOneWidget);
-    expect(find.text('₹3,000'), findsWidgets);
-    expect(
-      find.text(
-        DateFormat('hh:mm a').format(now.subtract(const Duration(days: 40))),
-      ),
-      findsOneWidget,
-    );
-
-    await tester.tap(find.text('Monthly Rent'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('Monthly Rent - October'), findsOneWidget);
-    final nextDueDate = DateTime(
-      lastGeneratedDate.year,
-      lastGeneratedDate.month + 1,
-      lastGeneratedDate.day,
-    );
-    expect(find.text('November Monthly Rent'), findsOneWidget);
-    expect(find.text('Recurring due'), findsNWidgets(2));
-    expect(find.text('Paid history · ₹1,500'), findsOneWidget);
-    expect(find.text('Monthly Rent - October'), findsOneWidget);
-    final paidRecurringRow = find.byKey(
-      const ValueKey('recurring-paid-recurring-card-paid-record'),
-    );
-    expect(paidRecurringRow, findsOneWidget);
-    expect(
-      find.descendant(of: paidRecurringRow, matching: find.text('PAID')),
-      findsOneWidget,
-    );
-    expect(
-      tester
-          .widget<Text>(
-            find.descendant(
-              of: paidRecurringRow,
-              matching: find.text('₹1,500'),
-            ),
-          )
-          .style
-          ?.decoration,
-      TextDecoration.lineThrough,
-    );
-    expect(
-      find.textContaining(DateFormat('dd MMM yyyy').format(nextDueDate)),
-      findsOneWidget,
-    );
-    final recurringCard = find.byKey(
-      const ValueKey('recurring-card-recurring-card-parent'),
-    );
-    expect(
-      find.descendant(of: recurringCard, matching: find.text('Mark as Paid')),
-      findsOneWidget,
-    );
-    await tester.ensureVisible(find.text('Mark as Paid'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Mark as Paid').last);
-    await tester.pumpAndSettle();
-    expect((await database.getTransactionById(recordId))?.isPaid, isTrue);
-    expect(
-      find.descendant(of: recurringCard, matching: find.text('Recurring due')),
-      findsNothing,
-    );
-    final newlyPaidRecurringRow = find.byKey(
-      const ValueKey('recurring-paid-recurring-card-record'),
-    );
-    expect(newlyPaidRecurringRow, findsOneWidget);
-    expect(
-      find.descendant(of: newlyPaidRecurringRow, matching: find.text('PAID')),
-      findsOneWidget,
-    );
-    expect(find.text('Paid history · ₹4,500'), findsOneWidget);
-    expect(
-      tester
-          .getTopLeft(
-            find.byKey(const ValueKey('recurring-next-recurring-card-parent')),
-          )
-          .dy,
-      lessThan(tester.getTopLeft(find.text('Monthly Rent - October')).dy),
-    );
-
-    await tester.pumpWidget(const SizedBox.shrink());
-    await tester.pump(const Duration(seconds: 1));
+    expect(heroOpacity(), 0);
+    await close(tester);
   });
 
-  testWidgets('summary shows due and paid totals for present categories', (
-    tester,
-  ) async {
-    final now = DateTime.now();
-    const customerId = 'summary-customer';
+  testWidgets('a new customer sees only the add buttons', (tester) async {
+    await open(tester);
 
-    await database.insertCustomer(
-      const CustomersCompanion(
-        id: Value(customerId),
-        name: Value('Summary Customer'),
-        phoneNumber: Value(''),
-      ),
-    );
-
-    Future<void> addTransaction({
-      required String id,
-      required double amount,
-      String? parentId,
-      bool isInterestEntry = false,
-      bool isRecurringParent = false,
-      bool isPaid = false,
-      bool isExcluded = false,
-      double? interestRate,
-    }) {
-      return database.insertTransaction(
-        TransactionsCompanion(
-          id: Value(id),
-          customerId: const Value(customerId),
-          amount: Value(amount),
-          type: const Value('GAVE'),
-          date: Value(now),
-          notes: Value(id),
-          parentTransactionId: Value(parentId),
-          isInterestEntry: Value(isInterestEntry),
-          isRecurringParent: Value(isRecurringParent),
-          isPaid: Value(isPaid),
-          isExcluded: Value(isExcluded),
-          interestRate: Value(interestRate),
-        ),
-      );
-    }
-
-    await addTransaction(id: 'normal-due', amount: 300);
-    await addTransaction(id: 'normal-paid', amount: 125, isPaid: true);
-    await addTransaction(id: 'normal-excluded', amount: 400, isExcluded: true);
-    await addTransaction(id: 'interest-parent', amount: 1000, interestRate: 2);
-    await addTransaction(
-      id: 'interest-due',
-      amount: 20,
-      parentId: 'interest-parent',
-      isInterestEntry: true,
-    );
-    await addTransaction(
-      id: 'interest-paid',
-      amount: 10,
-      parentId: 'interest-parent',
-      isInterestEntry: true,
-      isPaid: true,
-    );
-    await addTransaction(
-      id: 'recurring-parent',
-      amount: 0,
-      isRecurringParent: true,
-    );
-    await addTransaction(
-      id: 'recurring-due',
-      amount: 200,
-      parentId: 'recurring-parent',
-    );
-    await addTransaction(
-      id: 'recurring-paid',
-      amount: 100,
-      parentId: 'recurring-parent',
-      isPaid: true,
-    );
-
-    final customer = await database.getCustomerById(customerId);
-    await tester.pumpWidget(
-      MultiProvider(
-        providers: [
-          Provider<AppDatabase>.value(value: database),
-          ChangeNotifierProvider(create: (_) => LanguageProvider()),
-        ],
-        child: MaterialApp(home: LedgerScreen(customer: customer!)),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    expect(find.byKey(const ValueKey('summary-row-normal')), findsNothing);
-    expect(find.text('Normal paid'), findsNothing);
-
-    for (final (category, due, paid) in [
-      ('interest', '₹20', '₹10'),
-      ('recurring', '₹200', '₹100'),
-    ]) {
-      final row = find.byKey(ValueKey('summary-row-$category'));
-      expect(row, findsOneWidget);
-      expect(
-        find.descendant(of: row, matching: find.text(due)),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(of: row, matching: find.text(paid)),
-        findsOneWidget,
-      );
-    }
-
-    await tester.pumpWidget(const SizedBox.shrink());
-    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('No entries yet'), findsOneWidget);
+    expect(byKey('ledger-hero'), findsNothing);
+    expect(byKey('ledger-filter'), findsNothing);
+    expect(byKey('ledger-export'), findsNothing);
+    expect(byKey('ledger-remind'), findsNothing);
+    expect(find.text('− You gave'), findsOneWidget);
+    expect(find.text('+ You got'), findsOneWidget);
+    await close(tester);
   });
 
-  testWidgets('consecutive ordinary transactions form separate month runs', (
-    tester,
-  ) async {
-    final now = DateTime.now();
-    const customerId = 'mixed-ledger-customer';
-    const firstNormalId = 'normal-first';
-    const secondNormalId = 'normal-second';
-    const firstInterestId = 'interest-first';
-    const secondInterestId = 'interest-second';
-    const laterNormalId = 'normal-later-first';
-    const laterNormalTwoId = 'normal-later-second';
-    const laterNormalThreeId = 'normal-later-third';
-
-    await database.insertCustomer(
-      const CustomersCompanion(
-        id: Value(customerId),
-        name: Value('Mixed Ledger Customer'),
-        phoneNumber: Value(''),
-      ),
+  test('a stopped recurring payment keeps its pending charges', () {
+    Transaction tx(String id, double amount, {String? parent}) => Transaction(
+      id: id,
+      customerId: customerId,
+      amount: amount,
+      type: 'GAVE',
+      date: DateTime(2026, 1, parent == null ? 1 : 2),
+      isRecurringParent: parent == null,
+      parentTransactionId: parent,
+      isPaid: false,
+      isExcluded: false,
     );
-
-    Future<void> addTransaction({
-      required String id,
-      required int daysAgo,
-      required String note,
-      double amount = 100,
-      double? interestRate,
-    }) {
-      return database.insertTransaction(
-        TransactionsCompanion(
-          id: Value(id),
-          customerId: const Value(customerId),
-          amount: Value(amount),
-          type: const Value('GAVE'),
-          date: Value(now.subtract(Duration(days: daysAgo))),
-          notes: Value(note),
-          interestRate: Value(interestRate),
-          interestPeriod: interestRate == null
-              ? const Value.absent()
-              : const Value('MONTHLY'),
-          lastInterestCalculatedDate: interestRate == null
-              ? const Value.absent()
-              : Value(now.subtract(Duration(days: daysAgo))),
+    final data = LedgerData.build(
+      [tx('r1', 500, parent: 'rent'), tx('rent', 0)],
+      [
+        RecurringTransaction(
+          id: 's',
+          customerId: customerId,
+          amount: 500,
+          type: 'GAVE',
+          frequency: 'MONTHLY',
+          startDate: DateTime(2026, 1, 1),
+          note: 'Rent',
+          isActive: false,
+          linkedTransactionId: 'rent',
         ),
-      );
-    }
-
-    await addTransaction(id: firstNormalId, daysAgo: 1, note: 'Normal one');
-    await addTransaction(id: secondNormalId, daysAgo: 2, note: 'Normal two');
-    await addTransaction(
-      id: firstInterestId,
-      daysAgo: 3,
-      note: 'Interest one',
-      interestRate: 2,
-    );
-    await addTransaction(
-      id: secondInterestId,
-      daysAgo: 4,
-      note: 'Interest two',
-      interestRate: 3,
-    );
-    await addTransaction(id: laterNormalId, daysAgo: 5, note: 'Normal three');
-    await addTransaction(id: laterNormalTwoId, daysAgo: 6, note: 'Normal four');
-    await addTransaction(
-      id: laterNormalThreeId,
-      daysAgo: 7,
-      note: 'Normal five',
+      ],
     );
 
-    final customer = await database.getCustomerById(customerId);
-    await tester.pumpWidget(
-      MultiProvider(
-        providers: [
-          Provider<AppDatabase>.value(value: database),
-          ChangeNotifierProvider(create: (_) => LanguageProvider()),
-        ],
-        child: MaterialApp(
-          theme: ThemeData.dark(),
-          home: LedgerScreen(customer: customer!),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    final firstGroup = find.byKey(const ValueKey('normal-group-normal-first'));
-    final secondGroup = find.byKey(
-      const ValueKey('normal-group-normal-later-first'),
-    );
-    expect(firstGroup, findsOneWidget);
-    expect(
-      find.descendant(of: firstGroup, matching: find.byType(Material)),
-      findsNWidgets(2),
-    );
-    final groupDecoration =
-        tester.widget<Container>(firstGroup).decoration! as BoxDecoration;
-    expect(
-      groupDecoration.color,
-      const Color(0xFF1E293B).withValues(alpha: 0.6),
-    );
-    expect(groupDecoration.borderRadius, BorderRadius.circular(20));
-    final dateBadgeFinder = find.byKey(
-      const ValueKey('transaction-badge-normal-first'),
-    );
-    final dateBadge = tester.widget<Container>(dateBadgeFinder);
-    expect(dateBadge.decoration, equals(null));
-    expect(tester.getSize(dateBadgeFinder).width, 38);
-    expect(tester.getTopLeft(dateBadgeFinder).dx, 26);
-    expect(
-      tester.getTopLeft(find.text('Normal one')).dx -
-          tester.getTopRight(dateBadgeFinder).dx,
-      11,
-    );
-    await tester.scrollUntilVisible(
-      secondGroup,
-      250,
-      scrollable: find.byType(Scrollable).first,
-    );
-    expect(secondGroup, findsOneWidget);
-    expect(
-      find.descendant(of: secondGroup, matching: find.byType(Material)),
-      findsNWidgets(3),
-    );
-
-    await tester.pumpWidget(const SizedBox.shrink());
-    await tester.pump(const Duration(seconds: 1));
+    final item = data.rows.single.item!;
+    expect(item.stopped, isTrue);
+    expect(Upcoming.of(item), isNull);
+    expect(data.total, 500);
   });
 }

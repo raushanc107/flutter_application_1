@@ -3,7 +3,10 @@ import 'package:intl/intl.dart';
 import '../../core/models/pdf_config.dart';
 
 class PdfConfigDialog extends StatefulWidget {
-  const PdfConfigDialog({super.key});
+  /// The statement type is already chosen, so only the date range is asked.
+  final bool statementOnly;
+
+  const PdfConfigDialog({super.key, this.statementOnly = false});
 
   @override
   State<PdfConfigDialog> createState() => _PdfConfigDialogState();
@@ -62,21 +65,23 @@ class _PdfConfigDialogState extends State<PdfConfigDialog> {
                 const SizedBox(height: 24),
 
                 // Statement type
-                _buildSectionTitle('Statement Type'),
-                const SizedBox(height: 8),
-                _buildTypeOption(
-                  'Full Statement',
-                  'All transactions with running balance, interest and '
-                      'recurring details',
-                  StatementType.full,
-                ),
-                _buildTypeOption(
-                  'Payment Request',
-                  'Only pending interest and recurring payments, to send to '
-                      'the customer',
-                  StatementType.paymentRequest,
-                ),
-                const SizedBox(height: 16),
+                if (!widget.statementOnly) ...[
+                  _buildSectionTitle('Statement Type'),
+                  const SizedBox(height: 8),
+                  _buildTypeOption(
+                    'Full Statement',
+                    'All transactions with running balance, interest and '
+                        'recurring details',
+                    StatementType.full,
+                  ),
+                  _buildTypeOption(
+                    'Payment Request',
+                    'Only pending interest and recurring payments, to send to '
+                        'the customer',
+                    StatementType.paymentRequest,
+                  ),
+                  const SizedBox(height: 16),
+                ],
 
                 if (_type == StatementType.full) ...[
                   // Date Range Section
