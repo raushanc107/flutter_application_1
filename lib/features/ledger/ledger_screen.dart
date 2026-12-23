@@ -363,7 +363,7 @@ class _LedgerScreenState extends State<LedgerScreen> {
         children: [
           Expanded(
             child: _buildReminderButton(
-              icon: FontAwesomeIcons.whatsapp,
+              icon: FontAwesomeIcons.whatsapp.data,
               label: 'WhatsApp',
               color: const Color(0xFF25D366),
               onTap: () => _handleReminder(context, isWhatsApp: true),

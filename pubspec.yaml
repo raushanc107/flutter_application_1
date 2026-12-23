@@ -60,7 +60,7 @@ dependencies:
   connectivity_plus: ^6.1.0
 
   fl_chart: ^0.69.0
-  font_awesome_flutter: ^10.3.0
+  font_awesome_flutter: ^11.0.0
   pdf: ^3.11.1
   printing: ^5.13.4
 
