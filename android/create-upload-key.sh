@@ -19,7 +19,7 @@ case "$PASS" in *\\*) echo "No backslashes, please." >&2; exit 1;; esac
 mkdir -p "$(dirname "$KEYSTORE")"
 export PASS
 keytool -genkeypair -keystore "$KEYSTORE" -alias upload -keyalg RSA -keysize 2048 \
-  -validity 10000 -dname "CN=Aarambha Foundation, C=NP" \
+  -validity 10000 -dname "CN=Hisab Diary" \
   -storepass:env PASS -keypass:env PASS
 
 umask 077
