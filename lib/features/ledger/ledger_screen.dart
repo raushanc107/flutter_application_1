@@ -11,6 +11,8 @@ import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import '../../core/localization/translations.dart';
 import '../../core/services/communication_service.dart';
 import '../../core/services/recurring_service.dart';
+import '../../core/services/accrual.dart';
+import '../../core/services/interest_service.dart';
 import '../../core/services/pdf_service.dart';
 import '../../core/models/pdf_config.dart';
 import '../customers/add_customer_dialog.dart';
@@ -232,8 +234,53 @@ class _LedgerScreenState extends State<LedgerScreen> {
               summaryRows[index],
             ],
           ],
+          _buildAccruedSummary(transactions, mutedColor),
         ],
       ),
+    );
+  }
+
+  /// Interest and recurring amounts built up but not yet due. Shown apart from
+  /// the balance, which only changes on the due date.
+  Widget _buildAccruedSummary(
+    List<Transaction> transactions,
+    Color mutedColor,
+  ) {
+    final database = Provider.of<AppDatabase>(context, listen: false);
+    return FutureBuilder<List<RecurringTransaction>>(
+      future: database.getAllRecurringTransactions(),
+      builder: (context, snapshot) {
+        double collect = 0, give = 0;
+        void add(String type, Accrual? part) {
+          if (part == null) return;
+          if (type == 'GOT') {
+            give += part.amount;
+          } else {
+            collect += part.amount;
+          }
+        }
+
+        for (final t in transactions) {
+          if (t.isExcluded || t.parentTransactionId != null) continue;
+          add(t.type, interestAccrual(t, transactions));
+        }
+        for (final r in snapshot.data ?? const <RecurringTransaction>[]) {
+          if (r.customerId != _currentCustomer.id) continue;
+          add(r.type, recurringAccrual(r));
+        }
+        final net = collect - give;
+        if (net.abs() < 0.01) return const SizedBox.shrink();
+
+        return Padding(
+          padding: const EdgeInsets.only(top: 9),
+          child: Text(
+            '${_text(net > 0 ? 'accrued_to_get' : 'accrued_to_give')}: '
+            '${_rupees(net.abs())} · ${_text('not_due_yet')}',
+            key: const ValueKey('accrued-summary'),
+            style: TextStyle(fontSize: 12, color: mutedColor),
+          ),
+        );
+      },
     );
   }
 
@@ -478,10 +525,15 @@ class _LedgerScreenState extends State<LedgerScreen> {
         _currentCustomer.id,
       );
 
+      final recurringRules = (await database.getAllRecurringTransactions())
+          .where((r) => r.customerId == _currentCustomer.id)
+          .toList();
+
       // Generate PDF
       final pdfBytes = await PdfService.generateCustomerReport(
         customer: _currentCustomer,
         transactions: transactions,
+        recurringRules: recurringRules,
         config: config,
       );
 
@@ -495,7 +547,10 @@ class _LedgerScreenState extends State<LedgerScreen> {
 
       // Generate filename
       final dateStr = DateFormat('yyyy-MM-dd').format(DateTime.now());
-      final filename = '${_currentCustomer.name}_Report_$dateStr.pdf';
+      final label = config.type == StatementType.paymentRequest
+          ? 'PaymentRequest'
+          : 'Statement';
+      final filename = '${_currentCustomer.name}_${label}_$dateStr.pdf';
 
       // Share PDF using native share sheet
       await Printing.sharePdf(bytes: pdfBytes, filename: filename);
@@ -1498,7 +1553,9 @@ class _LedgerScreenState extends State<LedgerScreen> {
                                   languageCode,
                                   'next_scheduled',
                                 ),
-                                value: DateFormat('dd MMM').format(nextDueDate),
+                                value: schedule.isActive
+                                    ? DateFormat('dd MMM').format(nextDueDate)
+                                    : '—',
                                 subduedColor: mutedColor,
                               ),
                             ),
@@ -1535,12 +1592,13 @@ class _LedgerScreenState extends State<LedgerScreen> {
                               ? (due > 0
                                     ? '${formatter.format(due)} · '
                                           '${AppTranslations.get(languageCode, 'due')}'
+                                    : recurringAccrual(schedule) != null
+                                    ? '${_text('accrued_till_today')} '
+                                          '${_rupees(recurringAccrual(schedule)!.amount)}'
                                     : '${AppTranslations.get(languageCode, 'next_scheduled')} '
                                           '${DateFormat('dd MMM').format(nextDueDate)}')
-                              : AppTranslations.get(
-                                  languageCode,
-                                  'recurring_inactive',
-                                ),
+                              : '${AppTranslations.get(languageCode, 'recurring_inactive')}'
+                                    '${due > 0 ? ' · ${formatter.format(due)} ${AppTranslations.get(languageCode, 'due')}' : ''}',
                           style: TextStyle(
                             color: schedule.isActive ? statusColor : mutedColor,
                             fontSize: 11,
@@ -1597,27 +1655,39 @@ class _LedgerScreenState extends State<LedgerScreen> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              _buildInterestSectionLabel(
-                                AppTranslations.get(
-                                  languageCode,
-                                  'next_scheduled',
+                              _buildStopButton(
+                                stopped: !schedule.isActive,
+                                labelKey: schedule.isActive
+                                    ? 'stop_recurring'
+                                    : 'resume_recurring',
+                                onPressed: () =>
+                                    _toggleRecurring(database, schedule),
+                              ),
+                              if (schedule.isActive) ...[
+                                _buildInterestSectionLabel(
+                                  AppTranslations.get(
+                                    languageCode,
+                                    'next_scheduled',
+                                  ),
+                                  mutedColor,
                                 ),
-                                mutedColor,
-                              ),
-                              const SizedBox(height: 7),
-                              _buildNextInterestCard(
-                                title:
-                                    '${DateFormat('MMMM').format(nextDueDate)} '
-                                    '${schedule.note}',
-                                dateLabel:
-                                    '${AppTranslations.get(languageCode, 'due')} '
-                                    '${DateFormat('dd MMM yyyy').format(nextDueDate)} · '
-                                    '${AppTranslations.get(languageCode, 'next_scheduled')}',
-                                amount: schedule.amount,
-                                formatter: formatter,
-                                subduedColor: mutedColor,
-                                key: ValueKey('recurring-next-${parent.id}'),
-                              ),
+                                const SizedBox(height: 7),
+                                _buildNextInterestCard(
+                                  title:
+                                      '${DateFormat('MMMM').format(nextDueDate)} '
+                                      '${schedule.note}',
+                                  dateLabel:
+                                      '${AppTranslations.get(languageCode, 'due')} '
+                                      '${DateFormat('dd MMM yyyy').format(nextDueDate)} · '
+                                      '${AppTranslations.get(languageCode, 'next_scheduled')}',
+                                  amount: schedule.amount,
+                                  formatter: formatter,
+                                  subduedColor: mutedColor,
+                                  key: ValueKey('recurring-next-${parent.id}'),
+                                ),
+                                if (recurringAccrual(schedule) case final part?)
+                                  _buildAccruedRow(part, mutedColor),
+                              ],
                               if (unpaidRecords.isNotEmpty) ...[
                                 const SizedBox(height: 14),
                                 _buildInterestSectionLabel(
@@ -1744,6 +1814,7 @@ class _LedgerScreenState extends State<LedgerScreen> {
       parent.interestPeriod,
     );
     final nextInterestAmount = parent.amount * (parent.interestRate ?? 0) / 100;
+    final accrued = interestAccrual(parent, interestRecords);
     final languageCode = Provider.of<LanguageProvider>(
       context,
       listen: false,
@@ -1777,8 +1848,12 @@ class _LedgerScreenState extends State<LedgerScreen> {
             : hasOverdueInterest
             ? (isDark ? const Color(0xFF3A2022) : const Color(0xFFFEF2F2))
             : (isDark ? const Color(0xFF382E1B) : const Color(0xFFFFF7E8));
+        final stopped = parent.interestStoppedAt != null;
         final statusLabel = dueRecords.isEmpty
-            ? AppTranslations.get(languageCode, 'interest_up_to_date')
+            ? AppTranslations.get(
+                languageCode,
+                stopped ? 'interest_stopped' : 'interest_up_to_date',
+              )
             : hasOverdueInterest
             ? AppTranslations.get(languageCode, 'interest_overdue')
             : AppTranslations.get(languageCode, 'interest_due_today');
@@ -1939,7 +2014,9 @@ class _LedgerScreenState extends State<LedgerScreen> {
                                 languageCode,
                                 'next_interest',
                               ),
-                              value: DateFormat('dd MMM').format(nextDueDate),
+                              value: stopped
+                                  ? '—'
+                                  : DateFormat('dd MMM').format(nextDueDate),
                               subduedColor: subduedColor,
                             ),
                           ),
@@ -1999,8 +2076,13 @@ class _LedgerScreenState extends State<LedgerScreen> {
                       )
                     else
                       Text(
-                        '${AppTranslations.get(languageCode, 'next_interest')} '
-                        '${formatter.format(nextInterestAmount)}',
+                        stopped
+                            ? ''
+                            : accrued != null
+                            ? '${_text('accrued_till_today')} '
+                                  '${_rupees(accrued.amount)}'
+                            : '${AppTranslations.get(languageCode, 'next_interest')} '
+                                  '${formatter.format(nextInterestAmount)}',
                         style: TextStyle(
                           color: subduedColor,
                           fontSize: 11,
@@ -2037,26 +2119,38 @@ class _LedgerScreenState extends State<LedgerScreen> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            _buildInterestSectionLabel(
-                              AppTranslations.get(
-                                languageCode,
-                                'next_scheduled',
+                            _buildStopButton(
+                              stopped: stopped,
+                              labelKey: stopped
+                                  ? 'resume_interest'
+                                  : 'stop_interest',
+                              onPressed: () =>
+                                  _toggleInterest(database, parent),
+                            ),
+                            if (!stopped) ...[
+                              _buildInterestSectionLabel(
+                                AppTranslations.get(
+                                  languageCode,
+                                  'next_scheduled',
+                                ),
+                                subduedColor,
                               ),
-                              subduedColor,
-                            ),
-                            const SizedBox(height: 7),
-                            _buildNextInterestCard(
-                              title:
-                                  '${DateFormat('MMMM').format(nextDueDate)} '
-                                  '${AppTranslations.get(languageCode, 'interest')}',
-                              dateLabel:
-                                  '${AppTranslations.get(languageCode, 'due')} '
-                                  '${DateFormat('dd MMM yyyy').format(nextDueDate)}',
-                              amount: nextInterestAmount,
-                              formatter: formatter,
-                              subduedColor: subduedColor,
-                              key: ValueKey('interest-next-${parent.id}'),
-                            ),
+                              const SizedBox(height: 7),
+                              _buildNextInterestCard(
+                                title:
+                                    '${DateFormat('MMMM').format(nextDueDate)} '
+                                    '${AppTranslations.get(languageCode, 'interest')}',
+                                dateLabel:
+                                    '${AppTranslations.get(languageCode, 'due')} '
+                                    '${DateFormat('dd MMM yyyy').format(nextDueDate)}',
+                                amount: nextInterestAmount,
+                                formatter: formatter,
+                                subduedColor: subduedColor,
+                                key: ValueKey('interest-next-${parent.id}'),
+                              ),
+                              if (accrued != null)
+                                _buildAccruedRow(accrued, subduedColor),
+                            ],
                             const SizedBox(height: 14),
                             if (dueRecords.isNotEmpty) ...[
                               _buildInterestSectionLabel(
@@ -3063,11 +3157,19 @@ class _LedgerScreenState extends State<LedgerScreen> {
     );
   }
 
-  void _showTransactionOptions(
+  Future<void> _showTransactionOptions(
     BuildContext context,
     AppDatabase database,
     Transaction tx,
-  ) {
+  ) async {
+    final schedule = tx.isRecurringParent
+        ? await (database.select(database.recurringTransactions)
+                ..where((r) => r.linkedTransactionId.equals(tx.id)))
+              .getSingleOrNull()
+        : null;
+    if (!context.mounted) return;
+    final isLoan = tx.interestRate != null && tx.interestRate! > 0;
+
     showModalBottomSheet(
       context: context,
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
@@ -3090,6 +3192,39 @@ class _LedgerScreenState extends State<LedgerScreen> {
               ),
             ),
             const SizedBox(height: 8),
+            if (isLoan || schedule != null)
+              ListTile(
+                leading: Icon(
+                  (isLoan ? tx.interestStoppedAt != null : !schedule!.isActive)
+                      ? Icons.play_circle_outline
+                      : Icons.stop_circle_outlined,
+                  color: const Color(0xFFF59E0B),
+                ),
+                title: Text(
+                  AppTranslations.get(
+                    Provider.of<LanguageProvider>(context).locale.languageCode,
+                    isLoan
+                        ? (tx.interestStoppedAt != null
+                              ? 'resume_interest'
+                              : 'stop_interest')
+                        : (schedule!.isActive
+                              ? 'stop_recurring'
+                              : 'resume_recurring'),
+                  ),
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w500,
+                    fontSize: 16,
+                  ),
+                ),
+                onTap: () {
+                  Navigator.pop(context);
+                  if (isLoan) {
+                    _toggleInterest(database, tx);
+                  } else {
+                    _toggleRecurring(database, schedule!);
+                  }
+                },
+              ),
             ListTile(
               leading: Icon(
                 Icons.edit_outlined,
@@ -3202,6 +3337,152 @@ class _LedgerScreenState extends State<LedgerScreen> {
             ),
             const SizedBox(height: 12),
           ],
+        ),
+      ),
+    );
+  }
+
+  String _text(String key) => AppTranslations.get(
+    Provider.of<LanguageProvider>(context, listen: false).locale.languageCode,
+    key,
+  );
+
+  /// How to turn interest off: false stops it, true removes it, null cancels.
+  Future<bool?> _askTurnOffInterest(BuildContext context) {
+    return showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(_text('turn_off_interest_title')),
+        content: Text(_text('turn_off_interest_msg')),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: Text(_text('cancel')),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            style: TextButton.styleFrom(
+              foregroundColor: const Color(0xFFEF4444),
+            ),
+            child: Text(_text('remove_interest')),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: Text(_text('stop_interest')),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Confirms stopping. True adds the amount built up so far, false stops
+  /// without it, null cancels.
+  Future<bool?> _askStop(String titleKey, String messageKey, Accrual? part) {
+    final amount = part == null ? '' : _rupees(part.amount);
+    return showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(_text(titleKey)),
+        content: Text(
+          part == null
+              ? _text(messageKey)
+              : '${_text(messageKey)}\n\n'
+                    '${_text('accrued_till_today')}: $amount '
+                    '(${_daysOf(part)})',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: Text(_text('cancel')),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            style: TextButton.styleFrom(
+              foregroundColor: const Color(0xFFEF4444),
+            ),
+            child: Text(
+              _text(part == null ? 'stop_action' : 'stop_without_amount'),
+            ),
+          ),
+          if (part != null)
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: Text(_text('add_and_stop').replaceAll('{amount}', amount)),
+            ),
+        ],
+      ),
+    );
+  }
+
+  String _rupees(double amount) => NumberFormat.currency(
+    locale: 'en_IN',
+    symbol: '₹',
+    decimalDigits: amount == amount.roundToDouble() ? 0 : 2,
+  ).format(amount);
+
+  String _daysOf(Accrual part) => _text('days_of')
+      .replaceAll('{days}', '${part.days}')
+      .replaceAll('{total}', '${part.totalDays}');
+
+  Future<void> _toggleInterest(AppDatabase database, Transaction loan) async {
+    final service = InterestService(database);
+    if (loan.interestStoppedAt != null) {
+      await service.resumeInterest(loan);
+    } else {
+      final part = interestAccrual(loan, await service.interestEntriesOf(loan));
+      if (!mounted) return;
+      final add = await _askStop('stop_interest', 'stop_interest_msg', part);
+      if (add == null) return;
+      await service.stopInterest(loan, addAccrued: add);
+    }
+    await _recalculateBalance(database);
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _toggleRecurring(
+    AppDatabase database,
+    RecurringTransaction schedule,
+  ) async {
+    if (!schedule.isActive) {
+      await RecurringService.resume(database, schedule.id);
+    } else {
+      final add = await _askStop(
+        'stop_recurring',
+        'stop_recurring_msg',
+        recurringAccrual(schedule),
+      );
+      if (add == null) return;
+      await RecurringService.stop(database, schedule.id, addAccrued: add);
+    }
+    await _recalculateBalance(database);
+    if (mounted) setState(() {});
+  }
+
+  Widget _buildAccruedRow(Accrual part, Color subduedColor) =>
+      _buildExpansionRecordRow(
+        title: _text('accrued_till_today'),
+        dateLabel: '${_daysOf(part)} · ${_text('not_due_yet')}',
+        amount: _rupees(part.amount),
+        subduedColor: subduedColor,
+      );
+
+  Widget _buildStopButton({
+    required bool stopped,
+    required String labelKey,
+    required VoidCallback onPressed,
+  }) {
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: TextButton.icon(
+        onPressed: onPressed,
+        icon: Icon(
+          stopped ? Icons.play_circle_outline : Icons.stop_circle_outlined,
+          size: 18,
+        ),
+        label: Text(_text(labelKey)),
+        style: TextButton.styleFrom(
+          foregroundColor: const Color(0xFFF59E0B),
+          padding: EdgeInsets.zero,
         ),
       ),
     );
@@ -4041,20 +4322,68 @@ class _LedgerScreenState extends State<LedgerScreen> {
                       );
                       await _recalculateBalance(database);
                     } else {
-                      await database.updateTransaction(
-                        existingTransaction.copyWith(
-                          amount: amount,
-                          date: finalDateTime,
-                          notes: drift.Value(notes),
-                          interestRate: drift.Value(interestRate),
-                          interestPeriod: drift.Value(
-                            isInterestEnabled ? interestPeriod : null,
+                      final service = InterestService(database);
+                      final charged =
+                          !isInterestEnabled &&
+                          (await service.interestEntriesOf(
+                            existingTransaction,
+                          )).isNotEmpty;
+                      if (charged) {
+                        if (!context.mounted) return;
+                        final remove = await _askTurnOffInterest(context);
+                        if (remove == null) return;
+                        var addAccrued = false;
+                        final part = interestAccrual(
+                          existingTransaction,
+                          await service.interestEntriesOf(existingTransaction),
+                        );
+                        if (!remove && part != null) {
+                          final add = await _askStop(
+                            'stop_interest',
+                            'stop_interest_msg',
+                            part,
+                          );
+                          if (add == null) return;
+                          addAccrued = add;
+                        }
+                        await service.turnOffInterest(
+                          existingTransaction,
+                          remove: remove,
+                          addAccrued: addAccrued,
+                        );
+                        // Rate and period were settled above; save the rest.
+                        final current = await database.getTransactionById(
+                          existingTransaction.id,
+                        );
+                        if (current != null) {
+                          await database.updateTransaction(
+                            current.copyWith(
+                              amount: amount,
+                              date: finalDateTime,
+                              notes: drift.Value(notes),
+                              isExcluded: isExcluded,
+                            ),
+                          );
+                        }
+                      } else {
+                        await database.updateTransaction(
+                          existingTransaction.copyWith(
+                            amount: amount,
+                            date: finalDateTime,
+                            notes: drift.Value(notes),
+                            interestRate: drift.Value(interestRate),
+                            interestPeriod: drift.Value(
+                              isInterestEnabled ? interestPeriod : null,
+                            ),
+                            interestStoppedAt: isInterestEnabled
+                                ? drift.Value(
+                                    existingTransaction.interestStoppedAt,
+                                  )
+                                : const drift.Value(null),
+                            isExcluded: isExcluded,
                           ),
-                          // Reset calculation date if details changed
-                          lastInterestCalculatedDate: const drift.Value(null),
-                          isExcluded: isExcluded,
-                        ),
-                      );
+                        );
+                      }
                     }
                   } else {
                     if (isRecurring) {

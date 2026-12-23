@@ -1,5 +1,6 @@
 import 'package:drift/drift.dart';
 import '../database/database.dart';
+import 'accrual.dart';
 import 'package:uuid/uuid.dart';
 
 class RecurringService {
@@ -58,6 +59,99 @@ class RecurringService {
         nextDueDate = _calculateNextDate(nextDueDate, recurring.frequency);
       }
     }
+  }
+
+  /// Stops a recurring schedule. Charges already due are recorded first and
+  /// stay payable. With [addAccrued], the part of the next charge built up so
+  /// far is added as a final entry.
+  static Future<void> stop(
+    AppDatabase db,
+    String scheduleId, {
+    bool addAccrued = false,
+  }) async {
+    await checkAndGenerateDueTransactions(db);
+    var schedule = await _find(db, scheduleId);
+    if (schedule == null || !schedule.isActive) return;
+
+    final now = DateTime.now();
+    final part = addAccrued ? recurringAccrual(schedule, now: now) : null;
+    if (part != null) {
+      await db.insertTransaction(
+        TransactionsCompanion(
+          id: Value(const Uuid().v4()),
+          customerId: Value(schedule.customerId),
+          amount: Value(part.amount),
+          type: Value(schedule.type),
+          date: Value(now),
+          notes: Value(
+            '${schedule.note} - ${part.days} of ${part.totalDays}'
+            '$partChargeMarker${now.day}/${now.month}/${now.year}',
+          ),
+          parentTransactionId: Value(schedule.linkedTransactionId),
+        ),
+      );
+    }
+    await db.updateRecurringTransaction(
+      schedule.copyWith(isActive: false, stoppedAt: Value(now)),
+    );
+    if (part != null) await db.recalculateAllBalances();
+  }
+
+  /// Restarts a schedule.
+  ///
+  /// On the day it was stopped this undoes the stop: any amount added by
+  /// stopping is removed and the due date stays as it was. On a later day, or
+  /// if that amount is already paid, a new period starts today, so the stopped
+  /// days are never charged.
+  static Future<void> resume(AppDatabase db, String scheduleId) async {
+    final schedule = await _find(db, scheduleId);
+    if (schedule == null || schedule.isActive) return;
+
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    bool sameDay(DateTime a, DateTime b) =>
+        a.year == b.year && a.month == b.month && a.day == b.day;
+
+    final stoppedAt = schedule.stoppedAt;
+    final added = stoppedAt == null
+        ? <Transaction>[]
+        : (await db.getTransactionsForCustomer(schedule.customerId))
+              .where(
+                (t) =>
+                    t.parentTransactionId == schedule.linkedTransactionId &&
+                    sameDay(t.date, stoppedAt) &&
+                    (t.notes ?? '').contains(partChargeMarker),
+              )
+              .toList();
+    final undo =
+        stoppedAt != null &&
+        sameDay(stoppedAt, now) &&
+        added.every((t) => !t.isPaid);
+
+    if (undo) {
+      for (final entry in added) {
+        await db.deleteTransaction(entry);
+      }
+    }
+    // A schedule that has not started yet keeps its own first date.
+    final startsLater =
+        schedule.lastGeneratedDate == null && schedule.startDate.isAfter(now);
+    await db.updateRecurringTransaction(
+      schedule.copyWith(
+        isActive: true,
+        stoppedAt: const Value(null),
+        lastGeneratedDate: Value(
+          undo || startsLater ? schedule.lastGeneratedDate : today,
+        ),
+      ),
+    );
+    await db.recalculateAllBalances();
+    await checkAndGenerateDueTransactions(db);
+  }
+
+  static Future<RecurringTransaction?> _find(AppDatabase db, String id) async {
+    final all = await db.getAllRecurringTransactions();
+    return all.where((r) => r.id == id).firstOrNull;
   }
 
   static DateTime _calculateNextDate(DateTime current, String frequency) {

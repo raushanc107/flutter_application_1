@@ -40,6 +40,9 @@ class Transactions extends Table {
   BoolColumn get isExcluded => boolean().withDefault(
     const Constant(false),
   )(); // New column for version 6
+  /// Set when the user stops interest on a loan; null while it keeps accruing.
+  DateTimeColumn get interestStoppedAt =>
+      dateTime().nullable()(); // New column for version 8
 
   @override
   Set<Column> get primaryKey => {id};
@@ -55,6 +58,7 @@ class RecurringTransactions extends Table {
   TextColumn get note => text()();
   BoolColumn get isActive => boolean().withDefault(const Constant(true))();
   DateTimeColumn get lastGeneratedDate => dateTime().nullable()();
+  DateTimeColumn get stoppedAt => dateTime().nullable()();
   TextColumn get linkedTransactionId => text().nullable().references(
     Transactions,
     #id,
@@ -64,12 +68,38 @@ class RecurringTransactions extends Table {
   Set<Column> get primaryKey => {id};
 }
 
-@DriftDatabase(tables: [Customers, Transactions, RecurringTransactions])
+/// Payment cards saved by the user (credit, debit, prepaid, other).
+///
+/// Named `SavedCards` / `SavedCard` so the generated data class does not clash
+/// with Flutter's `Card` widget.
+@DataClassName('SavedCard')
+class SavedCards extends Table {
+  TextColumn get id => text()();
+  TextColumn get name => text()(); // Nickname, e.g. "Everyday spends"
+  TextColumn get issuer => text()(); // Bank / issuer
+  TextColumn get cardType => text()(); // 'CREDIT', 'DEBIT', 'PREPAID', 'OTHER'
+  TextColumn get network =>
+      text()(); // 'visa', 'mastercard', 'rupay', 'amex', 'other'
+  TextColumn get cardNumber => text()(); // Digits only, 13-19 characters
+  TextColumn get expiry => text()(); // 'MM/YY'
+  TextColumn get holderName => text()();
+  TextColumn get colorTone =>
+      text().withDefault(const Constant('indigo'))(); // Card face colour key
+  BoolColumn get isDefault => boolean().withDefault(const Constant(false))();
+  DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+@DriftDatabase(
+  tables: [Customers, Transactions, RecurringTransactions, SavedCards],
+)
 class AppDatabase extends _$AppDatabase {
   AppDatabase(super.e);
 
   @override
-  int get schemaVersion => 6;
+  int get schemaVersion => 9;
 
   @override
   MigrationStrategy get migration {
@@ -126,6 +156,30 @@ class AppDatabase extends _$AppDatabase {
           await m.addColumn(customers, customers.isExcluded);
           await m.addColumn(transactions, transactions.isExcluded);
         }
+        if (from < 7) {
+          await m.createTable(savedCards);
+        }
+        if (from < 8) {
+          final columns = await customSelect(
+            'PRAGMA table_info(transactions)',
+          ).get();
+          if (!columns.any(
+            (c) => c.read<String>('name') == 'interest_stopped_at',
+          )) {
+            await m.addColumn(transactions, transactions.interestStoppedAt);
+          }
+        }
+        if (from < 9) {
+          final columns = await customSelect(
+            'PRAGMA table_info(recurring_transactions)',
+          ).get();
+          if (!columns.any((c) => c.read<String>('name') == 'stopped_at')) {
+            await m.addColumn(
+              recurringTransactions,
+              recurringTransactions.stoppedAt,
+            );
+          }
+        }
       },
     );
   }
@@ -155,22 +209,102 @@ class AppDatabase extends _$AppDatabase {
     await delete(recurringTransactions).go();
     await delete(transactions).go();
     await delete(customers).go();
+    await delete(savedCards).go();
+  }
+
+  // ---- Saved cards ----
+
+  Future<List<SavedCard>> getAllSavedCards() => select(savedCards).get();
+
+  /// Default card first, then newest first.
+  Stream<List<SavedCard>> watchAllSavedCards() {
+    return (select(savedCards)..orderBy([
+          (c) => OrderingTerm.desc(c.isDefault),
+          (c) => OrderingTerm.desc(c.createdAt),
+        ]))
+        .watch();
+  }
+
+  /// Inserts or updates a card while keeping exactly one default card:
+  /// the first card ever saved becomes the default, and marking a card as the
+  /// default clears the flag on every other card.
+  Future<void> saveCard(SavedCardsCompanion card) {
+    return transaction(() async {
+      final isFirstCard = (await select(savedCards).get()).isEmpty;
+      final effective = isFirstCard
+          ? card.copyWith(isDefault: const Value(true))
+          : card;
+
+      await into(savedCards).insertOnConflictUpdate(effective);
+      if (effective.isDefault.present && effective.isDefault.value) {
+        await (update(savedCards)
+              ..where((c) => c.id.equals(card.id.value).not()))
+            .write(const SavedCardsCompanion(isDefault: Value(false)));
+      }
+      await normalizeDefaultSavedCard();
+    });
+  }
+
+  Future<void> setDefaultSavedCard(String id) {
+    return transaction(() async {
+      await update(
+        savedCards,
+      ).write(const SavedCardsCompanion(isDefault: Value(false)));
+      await (update(savedCards)..where((c) => c.id.equals(id))).write(
+        const SavedCardsCompanion(isDefault: Value(true)),
+      );
+    });
+  }
+
+  Future<void> deleteSavedCard(String id) {
+    return transaction(() async {
+      await (delete(savedCards)..where((c) => c.id.equals(id))).go();
+      await normalizeDefaultSavedCard();
+    });
+  }
+
+  /// Makes sure that, when any cards exist, exactly one of them is the default.
+  Future<void> normalizeDefaultSavedCard() async {
+    final cards = await (select(
+      savedCards,
+    )..orderBy([(c) => OrderingTerm.asc(c.createdAt)])).get();
+    if (cards.isEmpty) return;
+    final defaults = cards.where((c) => c.isDefault).toList();
+    if (defaults.length == 1) return;
+    // None marked (e.g. the default was deleted) -> promote the oldest card.
+    // Several marked (e.g. merged backups) -> keep the first and clear the rest.
+    final keep = defaults.isEmpty ? cards.first : defaults.first;
+    await update(
+      savedCards,
+    ).write(const SavedCardsCompanion(isDefault: Value(false)));
+    await (update(savedCards)..where((c) => c.id.equals(keep.id))).write(
+      const SavedCardsCompanion(isDefault: Value(true)),
+    );
   }
 
   Future<List<Transaction>> getAllTransactions() => select(transactions).get();
   Stream<List<Transaction>> watchAllTransactions() =>
       select(transactions).watch();
 
+  /// Oldest first. Entries with the same timestamp (the entry form only keeps
+  /// minutes) stay in the order they were saved.
   Future<List<Transaction>> getTransactionsForCustomer(String customerId) {
-    return (select(
-      transactions,
-    )..where((t) => t.customerId.equals(customerId))).get();
+    return (select(transactions)
+          ..where((t) => t.customerId.equals(customerId))
+          ..orderBy([
+            (t) => OrderingTerm.asc(t.date),
+            (t) => OrderingTerm.asc(t.rowId),
+          ]))
+        .get();
   }
 
   Stream<List<Transaction>> watchTransactionsForCustomer(String customerId) {
     return (select(transactions)
           ..where((t) => t.customerId.equals(customerId))
-          ..orderBy([(t) => OrderingTerm.desc(t.date)]))
+          ..orderBy([
+            (t) => OrderingTerm.desc(t.date),
+            (t) => OrderingTerm.desc(t.rowId),
+          ]))
         .watch();
   }
 
@@ -265,7 +399,10 @@ class AppDatabase extends _$AppDatabase {
   ) async {
     return (select(transactions)
           ..where((t) => t.date.isBetweenValues(startDate, endDate))
-          ..orderBy([(t) => OrderingTerm.desc(t.date)]))
+          ..orderBy([
+            (t) => OrderingTerm.desc(t.date),
+            (t) => OrderingTerm.desc(t.rowId),
+          ]))
         .get();
   }
 
