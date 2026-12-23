@@ -1516,6 +1516,17 @@ class $RecurringTransactionsTable extends RecurringTransactions
         type: DriftSqlType.dateTime,
         requiredDuringInsert: false,
       );
+  static const VerificationMeta _stoppedAtMeta = const VerificationMeta(
+    'stoppedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> stoppedAt = GeneratedColumn<DateTime>(
+    'stopped_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _linkedTransactionIdMeta =
       const VerificationMeta('linkedTransactionId');
   @override
@@ -1541,6 +1552,7 @@ class $RecurringTransactionsTable extends RecurringTransactions
     note,
     isActive,
     lastGeneratedDate,
+    stoppedAt,
     linkedTransactionId,
   ];
   @override
@@ -1623,6 +1635,12 @@ class $RecurringTransactionsTable extends RecurringTransactions
         ),
       );
     }
+    if (data.containsKey('stopped_at')) {
+      context.handle(
+        _stoppedAtMeta,
+        stoppedAt.isAcceptableOrUnknown(data['stopped_at']!, _stoppedAtMeta),
+      );
+    }
     if (data.containsKey('linked_transaction_id')) {
       context.handle(
         _linkedTransactionIdMeta,
@@ -1677,6 +1695,10 @@ class $RecurringTransactionsTable extends RecurringTransactions
         DriftSqlType.dateTime,
         data['${effectivePrefix}last_generated_date'],
       ),
+      stoppedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}stopped_at'],
+      ),
       linkedTransactionId: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}linked_transaction_id'],
@@ -1701,6 +1723,7 @@ class RecurringTransaction extends DataClass
   final String note;
   final bool isActive;
   final DateTime? lastGeneratedDate;
+  final DateTime? stoppedAt;
   final String? linkedTransactionId;
   const RecurringTransaction({
     required this.id,
@@ -1712,6 +1735,7 @@ class RecurringTransaction extends DataClass
     required this.note,
     required this.isActive,
     this.lastGeneratedDate,
+    this.stoppedAt,
     this.linkedTransactionId,
   });
   @override
@@ -1727,6 +1751,9 @@ class RecurringTransaction extends DataClass
     map['is_active'] = Variable<bool>(isActive);
     if (!nullToAbsent || lastGeneratedDate != null) {
       map['last_generated_date'] = Variable<DateTime>(lastGeneratedDate);
+    }
+    if (!nullToAbsent || stoppedAt != null) {
+      map['stopped_at'] = Variable<DateTime>(stoppedAt);
     }
     if (!nullToAbsent || linkedTransactionId != null) {
       map['linked_transaction_id'] = Variable<String>(linkedTransactionId);
@@ -1747,6 +1774,9 @@ class RecurringTransaction extends DataClass
       lastGeneratedDate: lastGeneratedDate == null && nullToAbsent
           ? const Value.absent()
           : Value(lastGeneratedDate),
+      stoppedAt: stoppedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(stoppedAt),
       linkedTransactionId: linkedTransactionId == null && nullToAbsent
           ? const Value.absent()
           : Value(linkedTransactionId),
@@ -1770,6 +1800,7 @@ class RecurringTransaction extends DataClass
       lastGeneratedDate: serializer.fromJson<DateTime?>(
         json['lastGeneratedDate'],
       ),
+      stoppedAt: serializer.fromJson<DateTime?>(json['stoppedAt']),
       linkedTransactionId: serializer.fromJson<String?>(
         json['linkedTransactionId'],
       ),
@@ -1788,6 +1819,7 @@ class RecurringTransaction extends DataClass
       'note': serializer.toJson<String>(note),
       'isActive': serializer.toJson<bool>(isActive),
       'lastGeneratedDate': serializer.toJson<DateTime?>(lastGeneratedDate),
+      'stoppedAt': serializer.toJson<DateTime?>(stoppedAt),
       'linkedTransactionId': serializer.toJson<String?>(linkedTransactionId),
     };
   }
@@ -1802,6 +1834,7 @@ class RecurringTransaction extends DataClass
     String? note,
     bool? isActive,
     Value<DateTime?> lastGeneratedDate = const Value.absent(),
+    Value<DateTime?> stoppedAt = const Value.absent(),
     Value<String?> linkedTransactionId = const Value.absent(),
   }) => RecurringTransaction(
     id: id ?? this.id,
@@ -1815,6 +1848,7 @@ class RecurringTransaction extends DataClass
     lastGeneratedDate: lastGeneratedDate.present
         ? lastGeneratedDate.value
         : this.lastGeneratedDate,
+    stoppedAt: stoppedAt.present ? stoppedAt.value : this.stoppedAt,
     linkedTransactionId: linkedTransactionId.present
         ? linkedTransactionId.value
         : this.linkedTransactionId,
@@ -1834,6 +1868,7 @@ class RecurringTransaction extends DataClass
       lastGeneratedDate: data.lastGeneratedDate.present
           ? data.lastGeneratedDate.value
           : this.lastGeneratedDate,
+      stoppedAt: data.stoppedAt.present ? data.stoppedAt.value : this.stoppedAt,
       linkedTransactionId: data.linkedTransactionId.present
           ? data.linkedTransactionId.value
           : this.linkedTransactionId,
@@ -1852,6 +1887,7 @@ class RecurringTransaction extends DataClass
           ..write('note: $note, ')
           ..write('isActive: $isActive, ')
           ..write('lastGeneratedDate: $lastGeneratedDate, ')
+          ..write('stoppedAt: $stoppedAt, ')
           ..write('linkedTransactionId: $linkedTransactionId')
           ..write(')'))
         .toString();
@@ -1868,6 +1904,7 @@ class RecurringTransaction extends DataClass
     note,
     isActive,
     lastGeneratedDate,
+    stoppedAt,
     linkedTransactionId,
   );
   @override
@@ -1883,6 +1920,7 @@ class RecurringTransaction extends DataClass
           other.note == this.note &&
           other.isActive == this.isActive &&
           other.lastGeneratedDate == this.lastGeneratedDate &&
+          other.stoppedAt == this.stoppedAt &&
           other.linkedTransactionId == this.linkedTransactionId);
 }
 
@@ -1897,6 +1935,7 @@ class RecurringTransactionsCompanion
   final Value<String> note;
   final Value<bool> isActive;
   final Value<DateTime?> lastGeneratedDate;
+  final Value<DateTime?> stoppedAt;
   final Value<String?> linkedTransactionId;
   final Value<int> rowid;
   const RecurringTransactionsCompanion({
@@ -1909,6 +1948,7 @@ class RecurringTransactionsCompanion
     this.note = const Value.absent(),
     this.isActive = const Value.absent(),
     this.lastGeneratedDate = const Value.absent(),
+    this.stoppedAt = const Value.absent(),
     this.linkedTransactionId = const Value.absent(),
     this.rowid = const Value.absent(),
   });
@@ -1922,6 +1962,7 @@ class RecurringTransactionsCompanion
     required String note,
     this.isActive = const Value.absent(),
     this.lastGeneratedDate = const Value.absent(),
+    this.stoppedAt = const Value.absent(),
     this.linkedTransactionId = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
@@ -1941,6 +1982,7 @@ class RecurringTransactionsCompanion
     Expression<String>? note,
     Expression<bool>? isActive,
     Expression<DateTime>? lastGeneratedDate,
+    Expression<DateTime>? stoppedAt,
     Expression<String>? linkedTransactionId,
     Expression<int>? rowid,
   }) {
@@ -1954,6 +1996,7 @@ class RecurringTransactionsCompanion
       if (note != null) 'note': note,
       if (isActive != null) 'is_active': isActive,
       if (lastGeneratedDate != null) 'last_generated_date': lastGeneratedDate,
+      if (stoppedAt != null) 'stopped_at': stoppedAt,
       if (linkedTransactionId != null)
         'linked_transaction_id': linkedTransactionId,
       if (rowid != null) 'rowid': rowid,
@@ -1970,6 +2013,7 @@ class RecurringTransactionsCompanion
     Value<String>? note,
     Value<bool>? isActive,
     Value<DateTime?>? lastGeneratedDate,
+    Value<DateTime?>? stoppedAt,
     Value<String?>? linkedTransactionId,
     Value<int>? rowid,
   }) {
@@ -1983,6 +2027,7 @@ class RecurringTransactionsCompanion
       note: note ?? this.note,
       isActive: isActive ?? this.isActive,
       lastGeneratedDate: lastGeneratedDate ?? this.lastGeneratedDate,
+      stoppedAt: stoppedAt ?? this.stoppedAt,
       linkedTransactionId: linkedTransactionId ?? this.linkedTransactionId,
       rowid: rowid ?? this.rowid,
     );
@@ -2018,6 +2063,9 @@ class RecurringTransactionsCompanion
     if (lastGeneratedDate.present) {
       map['last_generated_date'] = Variable<DateTime>(lastGeneratedDate.value);
     }
+    if (stoppedAt.present) {
+      map['stopped_at'] = Variable<DateTime>(stoppedAt.value);
+    }
     if (linkedTransactionId.present) {
       map['linked_transaction_id'] = Variable<String>(
         linkedTransactionId.value,
@@ -2041,6 +2089,7 @@ class RecurringTransactionsCompanion
           ..write('note: $note, ')
           ..write('isActive: $isActive, ')
           ..write('lastGeneratedDate: $lastGeneratedDate, ')
+          ..write('stoppedAt: $stoppedAt, ')
           ..write('linkedTransactionId: $linkedTransactionId, ')
           ..write('rowid: $rowid')
           ..write(')'))
@@ -3938,6 +3987,7 @@ typedef $$RecurringTransactionsTableCreateCompanionBuilder =
       required String note,
       Value<bool> isActive,
       Value<DateTime?> lastGeneratedDate,
+      Value<DateTime?> stoppedAt,
       Value<String?> linkedTransactionId,
       Value<int> rowid,
     });
@@ -3952,6 +4002,7 @@ typedef $$RecurringTransactionsTableUpdateCompanionBuilder =
       Value<String> note,
       Value<bool> isActive,
       Value<DateTime?> lastGeneratedDate,
+      Value<DateTime?> stoppedAt,
       Value<String?> linkedTransactionId,
       Value<int> rowid,
     });
@@ -4063,6 +4114,11 @@ class $$RecurringTransactionsTableFilterComposer
     builder: (column) => ColumnFilters(column),
   );
 
+  ColumnFilters<DateTime> get stoppedAt => $composableBuilder(
+    column: $table.stoppedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
   $$CustomersTableFilterComposer get customerId {
     final $$CustomersTableFilterComposer composer = $composerBuilder(
       composer: this,
@@ -4159,6 +4215,11 @@ class $$RecurringTransactionsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<DateTime> get stoppedAt => $composableBuilder(
+    column: $table.stoppedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   $$CustomersTableOrderingComposer get customerId {
     final $$CustomersTableOrderingComposer composer = $composerBuilder(
       composer: this,
@@ -4240,6 +4301,9 @@ class $$RecurringTransactionsTableAnnotationComposer
     column: $table.lastGeneratedDate,
     builder: (column) => column,
   );
+
+  GeneratedColumn<DateTime> get stoppedAt =>
+      $composableBuilder(column: $table.stoppedAt, builder: (column) => column);
 
   $$CustomersTableAnnotationComposer get customerId {
     final $$CustomersTableAnnotationComposer composer = $composerBuilder(
@@ -4336,6 +4400,7 @@ class $$RecurringTransactionsTableTableManager
                 Value<String> note = const Value.absent(),
                 Value<bool> isActive = const Value.absent(),
                 Value<DateTime?> lastGeneratedDate = const Value.absent(),
+                Value<DateTime?> stoppedAt = const Value.absent(),
                 Value<String?> linkedTransactionId = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => RecurringTransactionsCompanion(
@@ -4348,6 +4413,7 @@ class $$RecurringTransactionsTableTableManager
                 note: note,
                 isActive: isActive,
                 lastGeneratedDate: lastGeneratedDate,
+                stoppedAt: stoppedAt,
                 linkedTransactionId: linkedTransactionId,
                 rowid: rowid,
               ),
@@ -4362,6 +4428,7 @@ class $$RecurringTransactionsTableTableManager
                 required String note,
                 Value<bool> isActive = const Value.absent(),
                 Value<DateTime?> lastGeneratedDate = const Value.absent(),
+                Value<DateTime?> stoppedAt = const Value.absent(),
                 Value<String?> linkedTransactionId = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => RecurringTransactionsCompanion.insert(
@@ -4374,6 +4441,7 @@ class $$RecurringTransactionsTableTableManager
                 note: note,
                 isActive: isActive,
                 lastGeneratedDate: lastGeneratedDate,
+                stoppedAt: stoppedAt,
                 linkedTransactionId: linkedTransactionId,
                 rowid: rowid,
               ),

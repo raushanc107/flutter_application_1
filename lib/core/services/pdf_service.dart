@@ -4,6 +4,7 @@ import 'package:pdf/widgets.dart' as pw;
 import 'package:intl/intl.dart';
 import '../database/database.dart';
 import '../models/pdf_config.dart';
+import 'accrual.dart';
 
 import 'package:printing/printing.dart';
 
@@ -357,6 +358,10 @@ class PdfService {
       );
     }
 
+    if (!end.isBefore(DateTime(now.year, now.month, now.day))) {
+      widgets.addAll(_buildingUp(ledger, rules, now));
+    }
+
     // Transactions
     widgets.add(_h2('Transactions', 'With running balance'));
     final txRows = <pw.TableRow>[];
@@ -631,6 +636,7 @@ class PdfService {
           ),
         ),
       );
+      widgets.addAll(_buildingUp(ledger, rules, now));
       return widgets;
     }
 
@@ -751,6 +757,8 @@ class PdfService {
       }
     }
 
+    widgets.addAll(_buildingUp(ledger, rules, now));
+
     widgets.add(
       pw.Padding(
         padding: const pw.EdgeInsets.only(top: 18),
@@ -763,6 +771,65 @@ class PdfService {
       ),
     );
     return widgets;
+  }
+
+  /// Interest and recurring amounts built up till today but not yet due. They
+  /// are not part of any total elsewhere in the PDF.
+  static List<pw.Widget> _buildingUp(
+    _Ledger ledger,
+    List<RecurringTransaction> rules,
+    DateTime now,
+  ) {
+    final items = <(String, Accrual)>[];
+    for (final loan in ledger.loans) {
+      final part = interestAccrual(loan, ledger.txs, now: now);
+      if (part != null) items.add((ledger.loanLabel(loan), part));
+    }
+    for (final rule in rules) {
+      // Only what the customer has to pay.
+      if (rule.type != 'GAVE') continue;
+      final part = recurringAccrual(rule, now: now);
+      if (part != null) {
+        items.add((_desc(rule.note, 'Recurring'), part));
+      }
+    }
+    if (items.isEmpty) return const [];
+
+    return [
+      _h2('Built up till today', 'Not due yet, not included in the amount due'),
+      _table(
+        headers: const [
+          'For',
+          'Days so far',
+          'Due on',
+          'Full amount',
+          'Till today',
+        ],
+        rightCols: const {1, 3, 4},
+        flex: const [2.6, 1.4, 1.5, 1.5, 1.5],
+        rows: [
+          for (final (title, part) in items)
+            [
+              _cell(title),
+              _cell('${part.days} of ${part.totalDays}', right: true),
+              _cell(_d(part.dueDate)),
+              _cell(_n(part.fullAmount), right: true),
+              _cell(_n(part.amount), right: true, bold: true),
+            ],
+          [
+            _cell('Total built up', bold: true),
+            _cell(''),
+            _cell(''),
+            _cell(''),
+            _cell(
+              _n(items.fold<double>(0, (s, i) => s + i.$2.amount)),
+              right: true,
+              bold: true,
+            ),
+          ],
+        ],
+      ),
+    ];
   }
 
   // ---------------------------------------------------------------------

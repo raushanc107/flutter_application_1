@@ -231,6 +231,7 @@ class BackupService {
               linkedTransactionId: drift.Value(
                 recData['linkedTransactionId'] as String?,
               ),
+              stoppedAt: drift.Value(_parseDateTime(recData['stoppedAt'])),
             ),
           );
           addedRecurringTransactions++;

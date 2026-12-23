@@ -112,14 +112,15 @@ void main() {
       await db.updateRecurringTransaction(
         (await db.getAllRecurringTransactions()).single.copyWith(
           lastGeneratedDate: Value(DateTime(now.year, now.month, now.day - 10)),
+          stoppedAt: Value(DateTime(now.year, now.month, now.day - 10)),
         ),
       );
       await RecurringService.checkAndGenerateDueTransactions(db);
       expect(await entries(), 3);
 
       await RecurringService.resume(db, 'r');
-      // Only today's charge, not the nine skipped days.
-      expect(await entries(), 4);
+      // Nothing for the skipped days; a new period starts today.
+      expect(await entries(), 3);
       expect((await db.getAllRecurringTransactions()).single.isActive, isTrue);
     },
   );
@@ -144,6 +145,9 @@ void main() {
     await old.customStatement(
       'ALTER TABLE transactions DROP COLUMN interest_stopped_at',
     );
+    await old.customStatement(
+      'ALTER TABLE recurring_transactions DROP COLUMN stopped_at',
+    );
     await old.customStatement('PRAGMA user_version = 7');
     await old.close();
 
@@ -152,6 +156,7 @@ void main() {
     final entry = (await upgraded.getTransactionsForCustomer('c')).single;
     expect(entry.amount, 100);
     expect(entry.interestStoppedAt, isNull);
+    expect(await upgraded.getAllRecurringTransactions(), isEmpty);
   });
 
   test('editing a loan never adds the same interest twice', () async {

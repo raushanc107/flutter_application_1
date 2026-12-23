@@ -58,6 +58,7 @@ class RecurringTransactions extends Table {
   TextColumn get note => text()();
   BoolColumn get isActive => boolean().withDefault(const Constant(true))();
   DateTimeColumn get lastGeneratedDate => dateTime().nullable()();
+  DateTimeColumn get stoppedAt => dateTime().nullable()();
   TextColumn get linkedTransactionId => text().nullable().references(
     Transactions,
     #id,
@@ -98,7 +99,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase(super.e);
 
   @override
-  int get schemaVersion => 8;
+  int get schemaVersion => 9;
 
   @override
   MigrationStrategy get migration {
@@ -166,6 +167,17 @@ class AppDatabase extends _$AppDatabase {
             (c) => c.read<String>('name') == 'interest_stopped_at',
           )) {
             await m.addColumn(transactions, transactions.interestStoppedAt);
+          }
+        }
+        if (from < 9) {
+          final columns = await customSelect(
+            'PRAGMA table_info(recurring_transactions)',
+          ).get();
+          if (!columns.any((c) => c.read<String>('name') == 'stopped_at')) {
+            await m.addColumn(
+              recurringTransactions,
+              recurringTransactions.stoppedAt,
+            );
           }
         }
       },

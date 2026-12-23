@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart' show DateUtils;
 import '../database/database.dart';
+import 'accrual.dart';
 import 'package:drift/drift.dart';
 import 'package:intl/intl.dart';
 
@@ -46,37 +48,78 @@ class InterestService {
   }
 
   /// Stops further interest on [loan]. Interest that has already fallen due is
-  /// recorded first and stays payable.
-  Future<void> stopInterest(Transaction loan) async {
+  /// recorded first and stays payable. With [addAccrued], the interest built up
+  /// since then is added as a final entry.
+  Future<void> stopInterest(Transaction loan, {bool addAccrued = false}) async {
     await checkAndGenerateInterest();
-    final current = await _db.getTransactionById(loan.id);
+    var current = await _db.getTransactionById(loan.id);
     if (current == null || current.interestStoppedAt != null) return;
-    await _db.updateTransaction(
-      current.copyWith(interestStoppedAt: Value(DateTime.now())),
-    );
-  }
-
-  /// Restarts interest on [loan] without charging for the stopped periods.
-  Future<void> resumeInterest(Transaction loan) async {
-    final current = await _db.getTransactionById(loan.id);
-    final period = current?.interestPeriod;
-    if (current == null || period == null) return;
 
     final now = DateTime.now();
-    final today = DateTime(now.year, now.month, now.day);
-    var anchor = current.lastInterestCalculatedDate ?? current.date;
-    var next = _getNextDueDate(anchor, period);
-    while (next != null && next.isAfter(anchor) && next.isBefore(today)) {
-      anchor = next;
-      next = _getNextDueDate(anchor, period);
+    final part = addAccrued
+        ? interestAccrual(current, await interestEntriesOf(current), now: now)
+        : null;
+    if (part != null) {
+      await _db.insertTransaction(
+        TransactionsCompanion(
+          id: Value(_generateId()),
+          customerId: Value(current.customerId),
+          amount: Value(part.amount),
+          type: Value(current.type),
+          date: Value(now),
+          notes: Value(
+            'Interest (${current.interestRate}% '
+            '${_getPeriodName(current.interestPeriod!)}) for '
+            '${part.days} of ${part.totalDays}$partChargeMarker'
+            '${DateFormat('dd MMM yyyy').format(now)}',
+          ),
+          isInterestEntry: const Value(true),
+          parentTransactionId: Value(current.id),
+        ),
+      );
     }
+    await _db.updateTransaction(
+      current.copyWith(interestStoppedAt: Value(now)),
+    );
+    if (part != null) await _db.recalculateAllBalances();
+  }
 
+  /// Restarts interest on [loan].
+  ///
+  /// On the day it was stopped this undoes the stop: any amount added by
+  /// stopping is removed and the due date stays as it was. On a later day, or
+  /// if that amount is already paid, a new period starts today, so the stopped
+  /// days are never charged.
+  Future<void> resumeInterest(Transaction loan) async {
+    final current = await _db.getTransactionById(loan.id);
+    final stoppedAt = current?.interestStoppedAt;
+    if (current == null || stoppedAt == null) return;
+
+    final now = DateTime.now();
+    final added = (await interestEntriesOf(current))
+        .where(
+          (t) =>
+              DateUtils.isSameDay(t.date, stoppedAt) &&
+              (t.notes ?? '').contains(partChargeMarker),
+        )
+        .toList();
+    final undo =
+        DateUtils.isSameDay(stoppedAt, now) && added.every((t) => !t.isPaid);
+
+    if (undo) {
+      for (final entry in added) {
+        await _db.deleteTransaction(entry);
+      }
+    }
     await _db.updateTransaction(
       current.copyWith(
-        lastInterestCalculatedDate: Value(anchor),
+        lastInterestCalculatedDate: undo
+            ? Value(current.lastInterestCalculatedDate)
+            : Value(DateUtils.dateOnly(now)),
         interestStoppedAt: const Value(null),
       ),
     );
+    await _db.recalculateAllBalances();
     await checkAndGenerateInterest();
   }
 
@@ -96,7 +139,11 @@ class InterestService {
   /// With [remove] true, unpaid entries are deleted as added by mistake. Paid
   /// ones are never deleted; if there are any, the loan stays as a stopped loan
   /// so they still have something to belong to.
-  Future<void> turnOffInterest(Transaction loan, {required bool remove}) async {
+  Future<void> turnOffInterest(
+    Transaction loan, {
+    required bool remove,
+    bool addAccrued = false,
+  }) async {
     var current = await _db.getTransactionById(loan.id);
     if (current == null) return;
     var entries = await interestEntriesOf(current);
@@ -119,7 +166,7 @@ class InterestService {
         return;
       }
     } else if (current.interestRate != null) {
-      await stopInterest(current);
+      await stopInterest(current, addAccrued: addAccrued);
       return;
     }
 
