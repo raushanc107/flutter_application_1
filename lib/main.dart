@@ -122,7 +122,7 @@ class KhatabookApp extends StatelessWidget {
     final languageProvider = Provider.of<LanguageProvider>(context);
 
     return MaterialApp(
-      title: 'Khatabook',
+      title: 'Hisab Diary',
       debugShowCheckedModeBanner: false,
       themeMode: themeProvider.themeMode,
       locale: languageProvider.locale,

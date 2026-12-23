@@ -2,7 +2,7 @@ class AppTranslations {
   static const Map<String, Map<String, String>> _localizedValues = {
     'en': {
       // Dashboard
-      'khatabook': 'Khatabook',
+      'khatabook': 'Hisab Diary',
       'net_balance': 'NET BALANCE',
       'you_will_get': 'YOU\'LL GET',
       'you_will_give': 'YOU\'LL GIVE',
@@ -213,7 +213,7 @@ class AppTranslations {
     },
     'hi': {
       // Dashboard
-      'khatabook': 'खाताबुक',
+      'khatabook': 'हिसाब डायरी',
       'net_balance': 'कुल शेष',
       'you_will_get': 'आपको मिलेंगे',
       'you_will_give': 'आपको देने हैं',
@@ -421,7 +421,7 @@ class AppTranslations {
     },
     'hinglish': {
       // Dashboard
-      'khatabook': 'Khatabook',
+      'khatabook': 'Hisab Diary',
       'net_balance': 'NET BALANCE',
       'you_will_get': 'AAP LENGE',
       'you_will_give': 'AAP DENGE',

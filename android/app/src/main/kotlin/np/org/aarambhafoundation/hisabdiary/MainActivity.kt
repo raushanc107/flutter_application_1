@@ -1,4 +1,4 @@
-package com.example.flutter_application_1
+package np.org.aarambhafoundation.hisabdiary
 
 import io.flutter.embedding.android.FlutterActivity
 

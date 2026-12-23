@@ -68,7 +68,7 @@ class BackupService {
       // Mobile: Share XFile
       final xFile = await createBackupXFile();
       await SharePlus.instance.share(
-        ShareParams(files: [xFile], text: 'Khatabook Backup'),
+        ShareParams(files: [xFile], text: 'Hisab Diary Backup'),
       );
     }
   }
