@@ -141,7 +141,9 @@ class SheetValue extends StatelessWidget {
     return _Ruled(
       child: Row(
         children: [
-          Expanded(child: Text(label, style: c.style(15, color: c.mute))),
+          Expanded(
+            child: Text(label, style: c.style(15, color: c.mute)),
+          ),
           const SizedBox(width: 12),
           Text(
             value,
@@ -201,7 +203,10 @@ class SheetAmount extends StatelessWidget {
 class SheetActions extends StatelessWidget {
   final List<({String key, String label, VoidCallback onTap})> actions;
 
-  const SheetActions(this.actions, {super.key});
+  /// The key of an action that removes something, shown in red.
+  final String? danger;
+
+  const SheetActions(this.actions, {super.key, this.danger});
 
   @override
   Widget build(BuildContext context) {
@@ -223,7 +228,11 @@ class SheetActions extends StatelessWidget {
                   child: Text(
                     action.label,
                     textAlign: TextAlign.center,
-                    style: c.style(14, weight: FontWeight.w600),
+                    style: c.style(
+                      14,
+                      weight: FontWeight.w600,
+                      color: action.key == danger ? c.give : null,
+                    ),
                   ),
                 ),
               ),
