@@ -7,7 +7,7 @@ import '../../core/localization/translations.dart';
 import '../../core/providers/language_provider.dart';
 import '../customers/add_customer_dialog.dart';
 import '../ledger/ledger_screen.dart';
-import '../ledger/ledger_sheets.dart';
+import '../../core/ui/popups.dart';
 import '../settings/components/language_selection_dialog.dart';
 import '../settings/settings_screen.dart';
 import 'home_view.dart';
@@ -32,12 +32,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
     if (isFirstLaunch) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        showDialog(
-          context: context,
-          barrierDismissible: false,
-          builder: (context) =>
-              const LanguageSelectionDialog(isFirstLaunch: true),
-        );
+        showLanguageSheet(context, isFirstLaunch: true);
         prefs.setBool('is_first_launch', false);
       });
     }
@@ -86,10 +81,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
               context,
               MaterialPageRoute(builder: (context) => const SettingsScreen()),
             ),
-            onAdd: () => showDialog(
-              context: context,
-              builder: (context) => const AddCustomerDialog(),
-            ),
+            onAdd: () => showCustomerForm(context),
             onOpen: (customer) => Navigator.push(
               context,
               MaterialPageRoute(
@@ -110,55 +102,44 @@ class _DashboardScreenState extends State<DashboardScreen> {
     String Function(String key) t,
   ) {
     FocusScope.of(context).unfocus();
-    showLedgerSheet(context, (sheet) {
-      void close(VoidCallback then) {
-        Navigator.pop(sheet);
-        then();
-      }
-
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          SheetTitle(
-            customer.name,
-            customer.phoneNumber.isNotEmpty
-                ? customer.phoneNumber
-                : t('no_phone_number'),
+    showMenuSheet(
+      context,
+      title: customer.name,
+      about: customer.phoneNumber.isNotEmpty
+          ? customer.phoneNumber
+          : t('no_phone_number'),
+      choices: [
+        (
+          key: 'edit',
+          icon: PopIcons.edit,
+          circle: null,
+          label: t('l_edit'),
+          danger: false,
+          onTap: () => showCustomerForm(context, customer: customer),
+        ),
+        (
+          key: 'exclude',
+          icon: customer.isExcluded ? PopIcons.show : PopIcons.hide,
+          circle: null,
+          label: t(customer.isExcluded ? 'p_include' : 'p_exclude'),
+          danger: false,
+          onTap: () => database.updateCustomer(
+            customer.copyWith(
+              isExcluded: !customer.isExcluded,
+              lastUpdated: DateTime.now(),
+            ),
           ),
-          SheetActions(danger: 'delete', [
-            (
-              key: 'edit',
-              label: t('l_edit'),
-              onTap: () => close(
-                () => showDialog(
-                  context: context,
-                  builder: (context) => AddCustomerDialog(customer: customer),
-                ),
-              ),
-            ),
-            (
-              key: 'exclude',
-              label: t(customer.isExcluded ? 'h_include' : 'h_exclude'),
-              onTap: () => close(
-                () => database.updateCustomer(
-                  customer.copyWith(
-                    isExcluded: !customer.isExcluded,
-                    lastUpdated: DateTime.now(),
-                  ),
-                ),
-              ),
-            ),
-            (
-              key: 'delete',
-              label: t('l_delete'),
-              onTap: () => close(
-                () => _showDeleteConfirmation(context, database, customer),
-              ),
-            ),
-          ]),
-        ],
-      );
-    });
+        ),
+        (
+          key: 'delete',
+          icon: PopIcons.trash,
+          circle: null,
+          label: t('l_delete'),
+          danger: true,
+          onTap: () => _showDeleteConfirmation(context, database, customer),
+        ),
+      ],
+    );
   }
 
   Map<String, CustomerAlerts> _getCustomerAlerts(
@@ -200,65 +181,28 @@ class _DashboardScreenState extends State<DashboardScreen> {
     return alertsByCustomer;
   }
 
-  void _showDeleteConfirmation(
+  Future<void> _showDeleteConfirmation(
     BuildContext context,
     AppDatabase database,
     Customer customer,
-  ) {
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(
-          AppTranslations.get(
-            Provider.of<LanguageProvider>(
-              context,
-              listen: false,
-            ).locale.languageCode,
-            'delete_customer_title',
-          ),
+  ) async {
+    final delete = await askSheet<bool>(
+      context,
+      title: popText(context, 'p_delete_named', {'name': customer.name}),
+      text: popText(context, 'p_delete_customer_text'),
+      choices: [
+        (
+          value: true,
+          label: popText(context, 'p_delete'),
+          style: AskStyle.danger,
         ),
-        content: Text(
-          AppTranslations.get(
-            Provider.of<LanguageProvider>(
-              context,
-              listen: false,
-            ).locale.languageCode,
-            'delete_customer_msg',
-          ).replaceFirst('{name}', customer.name),
+        (
+          value: null,
+          label: popText(context, 'p_cancel'),
+          style: AskStyle.plain,
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text(
-              AppTranslations.get(
-                Provider.of<LanguageProvider>(
-                  context,
-                  listen: false,
-                ).locale.languageCode,
-                'cancel',
-              ),
-            ),
-          ),
-          TextButton(
-            onPressed: () async {
-              await database.deleteCustomer(customer);
-              if (context.mounted) Navigator.pop(context);
-            },
-            style: TextButton.styleFrom(
-              foregroundColor: const Color(0xFFEF4444),
-            ),
-            child: Text(
-              AppTranslations.get(
-                Provider.of<LanguageProvider>(
-                  context,
-                  listen: false,
-                ).locale.languageCode,
-                'delete',
-              ),
-            ),
-          ),
-        ],
-      ),
+      ],
     );
+    if (delete == true) await database.deleteCustomer(customer);
   }
 }

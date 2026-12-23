@@ -14,6 +14,7 @@ import '../../core/database/database.dart';
 import '../cards/card_management_screen.dart';
 import '../reports/reports_screen.dart';
 import 'backup_settings_screen.dart';
+import '../../core/ui/popups.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
@@ -61,11 +62,7 @@ class SettingsScreen extends StatelessWidget {
                         description: languageProvider.languageNativeName,
                         isDark: isDark,
                         onTap: () {
-                          showDialog(
-                            context: context,
-                            builder: (context) =>
-                                const LanguageSelectionDialog(),
-                          );
+                          showLanguageSheet(context);
                         },
                       ),
                     ],
@@ -86,10 +83,7 @@ class SettingsScreen extends StatelessWidget {
                         description: themeProvider.themeName,
                         isDark: isDark,
                         onTap: () {
-                          showDialog(
-                            context: context,
-                            builder: (context) => const ThemeSelectionDialog(),
-                          );
+                          showThemeSheet(context);
                         },
                       ),
                     ],
@@ -197,8 +191,10 @@ class SettingsScreen extends StatelessWidget {
                             await backupService.exportData();
                           } catch (e) {
                             if (context.mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(content: Text('Export failed: $e')),
+                              showToast(
+                                context,
+                                'Export failed: $e',
+                                ToastKind.error,
                               );
                             }
                           }
@@ -225,27 +221,27 @@ class SettingsScreen extends StatelessWidget {
                           try {
                             final result = await backupService.importData();
                             if (context.mounted) {
-                              showDialog(
-                                context: context,
-                                builder: (context) => AlertDialog(
-                                  title: const Text('Import Successful'),
-                                  content: Text(
+                              askSheet<bool>(
+                                context,
+                                title: 'Import successful',
+                                text:
                                     'Added ${result['customers']} customers and ${result['transactions']} transactions'
                                     '${(result['savedCards'] ?? 0) > 0 ? ' and ${result['savedCards']} cards' : ''}.',
+                                choices: const [
+                                  (
+                                    value: true,
+                                    label: 'Done',
+                                    style: AskStyle.main,
                                   ),
-                                  actions: [
-                                    TextButton(
-                                      onPressed: () => Navigator.pop(context),
-                                      child: const Text('OK'),
-                                    ),
-                                  ],
-                                ),
+                                ],
                               );
                             }
                           } catch (e) {
                             if (context.mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(content: Text('Import failed: $e')),
+                              showToast(
+                                context,
+                                'Import failed: $e',
+                                ToastKind.error,
                               );
                             }
                           }
@@ -263,11 +259,7 @@ class SettingsScreen extends StatelessWidget {
                         description: 'Customize WhatsApp and SMS messages',
                         isDark: isDark,
                         onTap: () {
-                          showDialog(
-                            context: context,
-                            builder: (context) =>
-                                const ReminderTemplateDialog(),
-                          );
+                          showReminderTemplates(context);
                         },
                       ),
                     ],
@@ -563,10 +555,7 @@ class SettingsScreen extends StatelessWidget {
   }
 
   void _showResetConfirmation(BuildContext context) {
-    showDialog(
-      context: context,
-      builder: (context) => const FactoryResetDialog(),
-    );
+    showFactoryReset(context);
   }
 }
 

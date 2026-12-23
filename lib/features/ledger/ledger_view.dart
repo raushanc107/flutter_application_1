@@ -340,6 +340,10 @@ class _LedgerViewState extends State<LedgerView> {
   Widget _hero(LedgerColors c) {
     final total = widget.data.total;
     final pending = widget.data.pending;
+    final kind = chargeKind([
+      for (final row in widget.data.rows)
+        if (row.item case final item? when item.pending >= 0.01) item,
+    ]);
     return AnimatedOpacity(
       opacity: _collapsed ? 0 : 1,
       duration: _fade,
@@ -373,7 +377,7 @@ class _LedgerViewState extends State<LedgerView> {
                   children: [
                     if (pending >= 0.01) ...[
                       TextSpan(
-                        text: widget.t('l_interest_rent_pending', {
+                        text: widget.t('l_pending_line_$kind', {
                           'amount': rupees(pending),
                         }),
                         style: c.style(

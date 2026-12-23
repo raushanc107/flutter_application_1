@@ -9,19 +9,32 @@ import 'ledger_model.dart';
 import 'ledger_style.dart';
 import 'ledger_view.dart';
 
-/// Slides a panel up over a dimmed page, as in the design.
-Future<T?> showLedgerSheet<T>(BuildContext context, WidgetBuilder builder) {
+/// Slides a panel up over a dimmed page, as in the design. A [framed] child
+/// brings its own scrolling and footer; otherwise the whole panel scrolls.
+Future<T?> showLedgerSheet<T>(
+  BuildContext context,
+  WidgetBuilder builder, {
+  bool framed = false,
+  bool dismissible = true,
+}) {
   return showGeneralDialog<T>(
     context: context,
     barrierColor: Colors.transparent,
-    barrierDismissible: true,
+    barrierDismissible: dismissible,
     barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
     transitionDuration: const Duration(milliseconds: 250),
-    pageBuilder: (context, _, _) => builder(context),
+    pageBuilder: (context, _, _) =>
+        PopScope(canPop: dismissible, child: builder(context)),
     transitionBuilder: (context, animation, _, child) {
       final c = LedgerColors.of(context);
       final size = MediaQuery.sizeOf(context);
-      final bottom = math.max(28.0, MediaQuery.viewPaddingOf(context).bottom);
+      // iOS can report a wildly wrong keyboard height for a frame while the
+      // keyboard moves, so it is held to what a keyboard could take.
+      final keyboard = MediaQuery.viewInsetsOf(
+        context,
+      ).bottom.clamp(0.0, size.height * 0.6);
+      final inset = MediaQuery.viewPaddingOf(context);
+      final bottom = math.max(28.0, inset.bottom);
       return Stack(
         children: [
           Positioned.fill(
@@ -32,20 +45,27 @@ Future<T?> showLedgerSheet<T>(BuildContext context, WidgetBuilder builder) {
               ),
               child: GestureDetector(
                 key: const ValueKey('ledger-shade'),
-                onTap: () => Navigator.of(context).pop(),
+                onTap: dismissible ? () => Navigator.of(context).pop() : null,
                 child: const ColoredBox(color: Color(0x77000000)),
               ),
             ),
           ),
-          Align(
-            alignment: Alignment.bottomCenter,
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: keyboard,
             child: SlideTransition(
               position: Tween(
                 begin: const Offset(0, 1.05),
                 end: Offset.zero,
               ).animate(CurvedAnimation(parent: animation, curve: Curves.ease)),
               child: ConstrainedBox(
-                constraints: BoxConstraints(maxHeight: size.height * 0.86),
+                constraints: BoxConstraints(
+                  maxHeight: math.min(
+                    size.height * (framed ? 0.92 : 0.86),
+                    size.height - keyboard - inset.top,
+                  ),
+                ),
                 child: Material(
                   key: const ValueKey('ledger-sheet'),
                   color: c.bg,
@@ -55,7 +75,16 @@ Future<T?> showLedgerSheet<T>(BuildContext context, WidgetBuilder builder) {
                   clipBehavior: Clip.antiAlias,
                   child: SizedBox(
                     width: double.infinity,
-                    child: _SheetScroll(bottom: bottom, child: child),
+                    child: framed
+                        ? Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const SizedBox(height: 10),
+                              const _Grab(bottom: 10),
+                              Flexible(child: child),
+                            ],
+                          )
+                        : _SheetScroll(bottom: bottom, child: child),
                   ),
                 ),
               ),
@@ -67,6 +96,25 @@ Future<T?> showLedgerSheet<T>(BuildContext context, WidgetBuilder builder) {
   );
 }
 
+class _Grab extends StatelessWidget {
+  final double bottom;
+
+  const _Grab({required this.bottom});
+
+  @override
+  Widget build(BuildContext context) => Center(
+    child: Container(
+      width: 36,
+      height: 4,
+      margin: EdgeInsets.only(bottom: bottom),
+      decoration: BoxDecoration(
+        color: LedgerColors.of(context).line,
+        borderRadius: BorderRadius.circular(4),
+      ),
+    ),
+  );
+}
+
 class _SheetScroll extends StatelessWidget {
   final double bottom;
   final Widget child;
@@ -75,7 +123,6 @@ class _SheetScroll extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = LedgerColors.of(context);
     return ScrollConfiguration(
       behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
       child: SingleChildScrollView(
@@ -83,20 +130,7 @@ class _SheetScroll extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Center(
-              child: Container(
-                width: 36,
-                height: 4,
-                margin: const EdgeInsets.only(bottom: 14),
-                decoration: BoxDecoration(
-                  color: c.line,
-                  borderRadius: BorderRadius.circular(4),
-                ),
-              ),
-            ),
-            child,
-          ],
+          children: [const _Grab(bottom: 14), child],
         ),
       ),
     );
@@ -261,6 +295,7 @@ class SummarySheet extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = LedgerColors.of(context);
     final items = data.rows.where((r) => r.item != null).toList();
+    final kind = chargeKind(items.map((r) => r.item!));
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -274,8 +309,8 @@ class SummarySheet extends StatelessWidget {
           t('l_loans_entries'),
           rupees((data.total - data.signedPending).abs()),
         ),
-        SheetValue(t('l_ir_pending'), rupees(data.pending)),
-        SheetValue(t('l_ir_paid'), rupees(data.paid)),
+        SheetValue(t('l_sum_pending_$kind'), rupees(data.pending)),
+        SheetValue(t('l_sum_paid_$kind'), rupees(data.paid)),
         if (items.isNotEmpty) ...[
           LedgerHeading(t('l_ir_heading')),
           for (final (i, row) in items.indexed)
@@ -372,7 +407,7 @@ class ItemSheet extends StatelessWidget {
     final pending = item.pendingRecords;
     final settled = [...item.paidRecords, ...item.excludedRecords];
     final stopLabel = item.isRecurring
-        ? (item.stopped ? 'l_resume_rent' : 'l_stop_rent')
+        ? (item.stopped ? 'l_resume_recurring' : 'l_stop_recurring')
         : (item.stopped ? 'resume_interest' : 'stop_interest');
 
     return Column(
@@ -419,7 +454,7 @@ class ItemSheet extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  t(item.isRecurring ? 'l_next_rent' : 'l_next_interest', {
+                  t(item.isRecurring ? 'l_next_payment' : 'l_next_interest', {
                     'date': DateFormat('d MMM').format(u.date),
                   }),
                   style: c.style(15, color: c.mute),

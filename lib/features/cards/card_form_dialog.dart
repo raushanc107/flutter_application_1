@@ -4,8 +4,17 @@ import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../core/database/database.dart';
+import '../../core/ui/popups.dart';
 import 'card_face.dart';
 import 'card_utils.dart';
+
+/// Answers 'added' or 'updated', or null when closed.
+Future<String?> showCardForm(BuildContext context, {SavedCard? card}) =>
+    showLedgerSheet<String>(
+      context,
+      (_) => CardFormDialog(card: card),
+      framed: true,
+    );
 
 /// Add a new card, or edit [card] when provided.
 class CardFormDialog extends StatefulWidget {
@@ -18,9 +27,6 @@ class CardFormDialog extends StatefulWidget {
 }
 
 class _CardFormDialogState extends State<CardFormDialog> {
-  static const _indigo = Color(0xFF4F46E5);
-
-  final _formKey = GlobalKey<FormState>();
   late final TextEditingController _name;
   late final TextEditingController _issuer;
   late final TextEditingController _number;
@@ -35,6 +41,9 @@ class _CardFormDialogState extends State<CardFormDialog> {
   final _expiryFocus = FocusNode();
   final _holderFocus = FocusNode();
   bool _saving = false;
+
+  /// Set once Add card has been tapped, to show what is missing.
+  bool _tried = false;
 
   bool get _isEditing => widget.card != null;
 
@@ -76,281 +85,182 @@ class _CardFormDialogState extends State<CardFormDialog> {
     super.dispose();
   }
 
-  InputDecoration _decoration(String label, {String? hint}) => InputDecoration(
-    labelText: label,
-    hintText: hint,
-    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-  );
+  /// What is wrong with the first field that needs fixing.
+  String? get _problem {
+    if (_name.text.trim().isEmpty) return 'Give this card a name';
+    if (_issuer.text.trim().isEmpty) return 'Enter the bank or issuer';
+    if (!CardNumbers.isValidLength(_number.text)) return 'Enter 13–19 digits';
+    if (!CardExpiry.isValid(_expiry.text)) return 'Use MM/YY';
+    if (_holder.text.trim().isEmpty) return 'Enter the name on card';
+    return null;
+  }
+
+  Widget _padded(Widget child, [double top = 10]) =>
+      Padding(padding: EdgeInsets.fromLTRB(20, top, 20, 0), child: child);
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final muted = isDark ? const Color(0xFF94A3B8) : const Color(0xFF6B7280);
+    final c = LedgerColors.of(context);
 
-    return AlertDialog(
-      backgroundColor: Theme.of(context).cardColor,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      scrollable: true,
-      title: Text(
-        _isEditing ? 'Edit Card' : 'Add Card',
-        style: TextStyle(
-          fontSize: 20,
-          fontWeight: FontWeight.w600,
-          color: isDark ? Colors.white : const Color(0xFF111827),
-        ),
+    return PopScaffold(
+      title: _isEditing ? 'Edit card' : 'Add card',
+      footer: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (_tried && _problem != null) ...[
+            PopError(_problem),
+            const SizedBox(height: 4),
+          ],
+          SizedBox(
+            width: double.infinity,
+            child: PopButton(
+              key: const ValueKey('card-save'),
+              label: _isEditing ? 'Save' : 'Add card',
+              onTap: _saving ? null : _submit,
+            ),
+          ),
+        ],
       ),
-      content: SizedBox(
-        width: 420,
-        child: Form(
-          key: _formKey,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _padded(
+          CardFace(
+            name: _name.text.trim(),
+            issuer: _issuer.text.trim(),
+            cardType: _type,
+            network: _network,
+            cardNumber: _number.text,
+            expiry: _expiry.text,
+            holderName: _holder.text.trim(),
+            tone: _tone,
+            isDefault: _isDefault,
+          ),
+          12,
+        ),
+        _padded(
+          PopField(
+            key: const ValueKey('card-name'),
+            controller: _name,
+            hint: 'Card name, e.g. Everyday spends',
+            capitalization: TextCapitalization.sentences,
+            action: TextInputAction.next,
+            maxLength: 28,
+          ),
+          12,
+        ),
+        _padded(
+          PopField(
+            key: const ValueKey('card-issuer'),
+            controller: _issuer,
+            focusNode: _issuerFocus,
+            hint: 'Bank / issuer, e.g. HDFC Bank',
+            capitalization: TextCapitalization.words,
+            action: TextInputAction.next,
+            maxLength: 30,
+          ),
+        ),
+        _padded(
+          PopTags<String>(
+            values: {for (final t in CardTypes.all) t: CardTypes.label(t)},
+            selected: _type,
+            onChanged: (v) => setState(() => _type = v),
+          ),
+        ),
+        _padded(
+          PopField(
+            key: const ValueKey('card-number'),
+            controller: _number,
+            focusNode: _numberFocus,
+            hint: 'Card number',
+            keyboard: TextInputType.number,
+            action: TextInputAction.next,
+            private: true,
+            formatters: [CardNumberInputFormatter()],
+            onChanged: (v) {
+              final guess = CardNetworks.detect(CardNumbers.digitsOnly(v));
+              if (guess != null && guess != _network) {
+                setState(() => _network = guess);
+              }
+            },
+          ),
+        ),
+        _padded(
+          Row(
             children: [
-              CardFace(
-                name: _name.text.trim(),
-                issuer: _issuer.text.trim(),
-                cardType: _type,
-                network: _network,
-                cardNumber: _number.text,
-                expiry: _expiry.text,
-                holderName: _holder.text.trim(),
-                tone: _tone,
-                isDefault: _isDefault,
-              ),
-              const SizedBox(height: 20),
-              TextFormField(
-                controller: _name,
-                onEditingComplete: _issuerFocus.requestFocus,
-                autovalidateMode: AutovalidateMode.onUserInteraction,
-                textInputAction: TextInputAction.next,
-                decoration: _decoration(
-                  'Card name',
-                  hint: 'e.g. Everyday spends',
-                ),
-                textCapitalization: TextCapitalization.sentences,
-                maxLength: 28,
-                buildCounter: _noCounter,
-                validator: (v) => (v == null || v.trim().isEmpty)
-                    ? 'Give this card a name'
-                    : null,
-              ),
-              const SizedBox(height: 14),
-              TextFormField(
-                controller: _issuer,
-                focusNode: _issuerFocus,
-                onEditingComplete: _numberFocus.requestFocus,
-                autovalidateMode: AutovalidateMode.onUserInteraction,
-                textInputAction: TextInputAction.next,
-                decoration: _decoration(
-                  'Bank / issuer',
-                  hint: 'e.g. HDFC Bank',
-                ),
-                textCapitalization: TextCapitalization.words,
-                maxLength: 30,
-                buildCounter: _noCounter,
-                validator: (v) => (v == null || v.trim().isEmpty)
-                    ? 'Enter the bank or issuer'
-                    : null,
-              ),
-              const SizedBox(height: 14),
-              Text('Card type', style: TextStyle(fontSize: 12, color: muted)),
-              const SizedBox(height: 8),
-              // Keep the chips out of keyboard traversal so "next" on the issuer
-              // field moves straight on to the card number.
-              ExcludeFocus(
-                child: Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    for (final t in CardTypes.all)
-                      ChoiceChip(
-                        label: Text(CardTypes.label(t)),
-                        selected: _type == t,
-                        selectedColor: _indigo,
-                        labelStyle: TextStyle(
-                          fontWeight: FontWeight.w600,
-                          color: _type == t ? Colors.white : null,
-                        ),
-                        showCheckmark: false,
-                        onSelected: (_) => setState(() => _type = t),
-                      ),
-                  ],
+              Expanded(
+                child: PopField(
+                  key: const ValueKey('card-expiry'),
+                  controller: _expiry,
+                  focusNode: _expiryFocus,
+                  hint: 'MM/YY',
+                  keyboard: TextInputType.number,
+                  action: TextInputAction.next,
+                  private: true,
+                  formatters: [ExpiryInputFormatter()],
                 ),
               ),
-              const SizedBox(height: 16),
-              TextFormField(
-                controller: _number,
-                focusNode: _numberFocus,
-                onEditingComplete: _expiryFocus.requestFocus,
-                autovalidateMode: AutovalidateMode.onUserInteraction,
-                textInputAction: TextInputAction.next,
-                decoration: _decoration(
-                  'Card number',
-                  hint: '0000 0000 0000 0000',
-                ),
-                keyboardType: TextInputType.number,
-                autocorrect: false,
-                enableSuggestions: false,
-                enableIMEPersonalizedLearning: false,
-                inputFormatters: [CardNumberInputFormatter()],
-                onChanged: (v) {
-                  final guess = CardNetworks.detect(CardNumbers.digitsOnly(v));
-                  if (guess != null && guess != _network) {
-                    setState(() => _network = guess);
-                  }
-                },
-                validator: (v) => CardNumbers.isValidLength(v ?? '')
-                    ? null
-                    : 'Enter 13–19 digits',
-              ),
-              const SizedBox(height: 14),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    flex: 2,
-                    child: TextFormField(
-                      controller: _expiry,
-                      focusNode: _expiryFocus,
-                      onEditingComplete: _holderFocus.requestFocus,
-                      autovalidateMode: AutovalidateMode.onUserInteraction,
-                      textInputAction: TextInputAction.next,
-                      decoration: _decoration('Expiry', hint: 'MM/YY'),
-                      keyboardType: TextInputType.number,
-                      autocorrect: false,
-                      enableSuggestions: false,
-                      inputFormatters: [ExpiryInputFormatter()],
-                      validator: (v) =>
-                          CardExpiry.isValid(v ?? '') ? null : 'Use MM/YY',
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    flex: 3,
-                    child: DropdownButtonFormField<String>(
-                      initialValue: _network,
-                      isExpanded: true,
-                      decoration: _decoration('Network'),
-                      items: [
-                        for (final n in CardNetworks.all)
-                          DropdownMenuItem(
-                            value: n,
-                            child: Text(CardNetworks.label(n)),
-                          ),
-                      ],
-                      onChanged: (v) {
-                        if (v != null) setState(() => _network = v);
-                      },
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              TextFormField(
-                controller: _holder,
-                focusNode: _holderFocus,
-                autovalidateMode: AutovalidateMode.onUserInteraction,
-                textInputAction: TextInputAction.done,
-                decoration: _decoration('Name on card'),
-                textCapitalization: TextCapitalization.words,
-                maxLength: 26,
-                buildCounter: _noCounter,
-                validator: (v) => (v == null || v.trim().isEmpty)
-                    ? 'Enter the name on card'
-                    : null,
-              ),
-              const SizedBox(height: 14),
-              Text('Card colour', style: TextStyle(fontSize: 12, color: muted)),
-              const SizedBox(height: 10),
-              Wrap(
-                spacing: 12,
-                runSpacing: 10,
-                children: [
-                  for (final tone in CardTones.keys)
-                    _Swatch(
-                      colors: CardTones.colors(tone),
-                      selected: _tone == tone,
-                      label: tone,
-                      onTap: () => setState(() => _tone = tone),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 6),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text(
-                  'Set as default',
-                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
-                ),
-                subtitle: Text(
-                  'Shown first in your list',
-                  style: TextStyle(fontSize: 12, color: muted),
-                ),
-                value: _isDefault,
-                onChanged: (v) => setState(() => _isDefault = v),
-                activeThumbColor: _indigo,
-              ),
-              const SizedBox(height: 4),
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: _indigo.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Icon(Icons.shield_outlined, size: 18, color: _indigo),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        'Only the last 4 digits show on your card. Tap the eye '
-                        'to reveal the full number. CVV and PIN are never asked '
-                        'for or stored.',
-                        style: TextStyle(
-                          fontSize: 12,
-                          height: 1.5,
-                          color: muted,
-                        ),
-                      ),
-                    ),
-                  ],
+              const SizedBox(width: 10),
+              Expanded(
+                child: PopField(
+                  key: const ValueKey('card-holder'),
+                  controller: _holder,
+                  focusNode: _holderFocus,
+                  hint: 'Name on card',
+                  capitalization: TextCapitalization.words,
+                  action: TextInputAction.done,
+                  maxLength: 26,
                 ),
               ),
             ],
           ),
         ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: _saving ? null : () => Navigator.pop(context),
-          child: const Text('Cancel'),
-        ),
-        ElevatedButton(
-          style: ElevatedButton.styleFrom(
-            backgroundColor: _indigo,
-            foregroundColor: Colors.white,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-            ),
+        _padded(
+          PopTags<String>(
+            values: {
+              for (final n in CardNetworks.all) n: CardNetworks.label(n),
+            },
+            selected: _network,
+            onChanged: (v) => setState(() => _network = v),
           ),
-          onPressed: _saving ? null : _submit,
-          child: Text(_isEditing ? 'Save Changes' : 'Add Card'),
+        ),
+        _padded(
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final tone in CardTones.keys)
+                _Swatch(
+                  colors: CardTones.colors(tone),
+                  selected: _tone == tone,
+                  label: tone,
+                  onTap: () => setState(() => _tone = tone),
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 4),
+        PopSwitch(
+          title: 'Set as default',
+          about: 'Shown first in your list',
+          value: _isDefault,
+          onChanged: (v) => setState(() => _isDefault = v),
+        ),
+        _padded(
+          Text(
+            'Only the last 4 digits show on your card. Tap the eye to reveal '
+            'the full number. CVV and PIN are never asked for or stored.',
+            style: c.style(12, color: c.mute),
+          ),
+          0,
         ),
       ],
     );
   }
 
-  static Widget? _noCounter(
-    BuildContext context, {
-    required int currentLength,
-    required int? maxLength,
-    required bool isFocused,
-  }) => null;
-
   Future<void> _submit() async {
-    if (!_formKey.currentState!.validate()) return;
+    if (_problem != null) {
+      setState(() => _tried = true);
+      return;
+    }
     setState(() => _saving = true);
     final database = Provider.of<AppDatabase>(context, listen: false);
     final existing = widget.card;
@@ -374,9 +284,7 @@ class _CardFormDialogState extends State<CardFormDialog> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _saving = false);
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('Could not save card: $e')));
+      showToast(context, 'Could not save card: $e', ToastKind.error);
     }
   }
 }

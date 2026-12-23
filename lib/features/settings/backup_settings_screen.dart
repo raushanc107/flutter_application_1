@@ -7,6 +7,7 @@ import '../../core/services/google_drive_auth_service.dart';
 import '../../core/providers/theme_provider.dart';
 import 'package:intl/intl.dart';
 import 'components/restore_backup_dialog.dart';
+import '../../core/ui/popups.dart';
 
 class BackupSettingsScreen extends StatefulWidget {
   const BackupSettingsScreen({super.key});
@@ -156,8 +157,10 @@ class _BackupSettingsScreenState extends State<BackupSettingsScreen> {
                   await authService.signIn();
                 } catch (e) {
                   if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text('Connection failed: $e')),
+                    showToast(
+                      context,
+                      'Connection failed: $e',
+                      ToastKind.error,
                     );
                   }
                 }
@@ -223,24 +226,16 @@ class _BackupSettingsScreenState extends State<BackupSettingsScreen> {
         trailing: IconButton(
           icon: const Icon(Icons.logout, color: Colors.red),
           onPressed: () async {
-            final confirm = await showDialog<bool>(
-              context: context,
-              builder: (context) => AlertDialog(
-                title: const Text('Disconnect Account?'),
-                content: const Text(
-                  'Auto-backup will be disabled. Your existing backups on Drive will remain.',
-                ),
-                actions: [
-                  TextButton(
-                    onPressed: () => Navigator.pop(context, false),
-                    child: const Text('Cancel'),
-                  ),
-                  TextButton(
-                    onPressed: () => Navigator.pop(context, true),
-                    child: const Text('Disconnect'),
-                  ),
-                ],
-              ),
+            final confirm = await askSheet<bool>(
+              context,
+              title: 'Disconnect account?',
+              text:
+                  'Auto backup will be turned off. Your backups on Drive '
+                  'remain.',
+              choices: const [
+                (value: true, label: 'Disconnect', style: AskStyle.danger),
+                (value: null, label: 'Cancel', style: AskStyle.plain),
+              ],
             );
 
             if (confirm == true) {
@@ -301,26 +296,25 @@ class _BackupSettingsScreenState extends State<BackupSettingsScreen> {
                   const Divider(height: 1, indent: 16, endIndent: 16),
                   ListTile(
                     title: const Text('Frequency'),
-                    trailing: DropdownButton<String>(
-                      value: manager.frequency,
-                      underline: const SizedBox(),
-                      items: const [
-                        DropdownMenuItem(value: 'daily', child: Text('Daily')),
-                        DropdownMenuItem(
-                          value: 'weekly',
-                          child: Text('Weekly'),
-                        ),
-                        DropdownMenuItem(
-                          value: 'monthly',
-                          child: Text('Monthly'),
-                        ),
-                      ],
-                      onChanged: (value) {
-                        if (value != null) {
-                          manager.updateSettings(frequency: value);
-                        }
-                      },
+                    trailing: Text(
+                      '${manager.frequency[0].toUpperCase()}'
+                      '${manager.frequency.substring(1)}',
                     ),
+                    onTap: () async {
+                      final value = await pickFromList<String>(
+                        context,
+                        title: 'Backup frequency',
+                        selected: manager.frequency,
+                        options: const {
+                          'daily': ('Daily', null),
+                          'weekly': ('Weekly', null),
+                          'monthly': ('Monthly', null),
+                        },
+                      );
+                      if (value != null) {
+                        manager.updateSettings(frequency: value);
+                      }
+                    },
                   ),
                   const Divider(height: 1, indent: 16, endIndent: 16),
                   SwitchListTile(
@@ -379,24 +373,20 @@ class _BackupSettingsScreenState extends State<BackupSettingsScreen> {
                 onTap: manager.isBackingUp
                     ? null
                     : () async {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('Starting backup...')),
+                        showToast(
+                          context,
+                          'Starting backup...',
+                          ToastKind.info,
                         );
                         final error = await manager.performBackup();
                         if (context.mounted) {
                           if (error == null) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text('Backup successful!'),
-                                backgroundColor: Colors.green,
-                              ),
-                            );
+                            showToast(context, 'Backup successful!');
                           } else {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text('Backup failed: $error'),
-                                backgroundColor: Colors.red,
-                              ),
+                            showToast(
+                              context,
+                              'Backup failed: $error',
+                              ToastKind.error,
                             );
                           }
                         }
@@ -408,10 +398,7 @@ class _BackupSettingsScreenState extends State<BackupSettingsScreen> {
                 title: const Text('Restore from Drive'),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () {
-                  showDialog(
-                    context: context,
-                    builder: (context) => const RestoreBackupDialog(),
-                  );
+                  showRestoreSheet(context);
                 },
               ),
             ],

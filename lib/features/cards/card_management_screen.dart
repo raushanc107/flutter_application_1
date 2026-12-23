@@ -8,6 +8,7 @@ import '../../core/database/database.dart';
 import 'card_face.dart';
 import 'card_form_dialog.dart';
 import 'card_utils.dart';
+import '../../core/ui/popups.dart';
 
 /// Settings → Card Management.
 class CardManagementScreen extends StatefulWidget {
@@ -57,37 +58,40 @@ class _CardManagementScreenState extends State<CardManagementScreen> {
     _snack('Card number copied');
   }
 
-  void _snack(String message) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(message),
-          behavior: SnackBarBehavior.floating,
-          duration: const Duration(seconds: 2),
-        ),
-      );
-  }
+  void _snack(String message) => showToast(context, message, ToastKind.info);
 
   Future<void> _openForm([SavedCard? card]) async {
-    final result = await showDialog<String>(
-      context: context,
-      builder: (context) => CardFormDialog(card: card),
-    );
+    final result = await showCardForm(context, card: card);
     if (!mounted || result == null) return;
     _snack(result == 'added' ? 'Card added' : 'Card updated');
   }
 
   Future<void> _openOptions(SavedCard card) async {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final action = await showModalBottomSheet<String>(
-      context: context,
-      backgroundColor: isDark ? const Color(0xFF1E293B) : Colors.white,
-      showDragHandle: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (context) => _CardOptionsSheet(card: card, isDark: isDark),
+    String? action;
+    MenuChoice choice(
+      String key,
+      String icon,
+      String label, {
+      bool danger = false,
+    }) => (
+      key: key,
+      icon: icon,
+      circle: null,
+      label: label,
+      danger: danger,
+      onTap: () => action = key,
+    );
+    await showMenuSheet(
+      context,
+      title: card.name,
+      about:
+          '${CardTypes.label(card.cardType)} · ${card.issuer} · '
+          '•••• ${CardNumbers.last4(card.cardNumber)}',
+      choices: [
+        if (!card.isDefault) choice('default', PopIcons.star, 'Set as default'),
+        choice('edit', PopIcons.edit, 'Edit card'),
+        choice('delete', PopIcons.trash, 'Delete card', danger: true),
+      ],
     );
     if (!mounted || action == null) return;
     final database = Provider.of<AppDatabase>(context, listen: false);
@@ -103,32 +107,14 @@ class _CardManagementScreenState extends State<CardManagementScreen> {
   }
 
   Future<void> _confirmDelete(SavedCard card, AppDatabase database) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Text('Delete card?'),
-        content: Text(
-          'Remove ${card.name} from your saved cards? This can’t be undone.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFFEF4444),
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
-            ),
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Delete'),
-          ),
-        ],
-      ),
+    final confirmed = await askSheet<bool>(
+      context,
+      title: 'Delete card?',
+      text: 'Remove ${card.name} from your saved cards? This can’t be undone.',
+      choices: const [
+        (value: true, label: 'Delete', style: AskStyle.danger),
+        (value: null, label: 'Cancel', style: AskStyle.plain),
+      ],
     );
     if (confirmed != true) return;
     _hide(card.id);
@@ -587,127 +573,6 @@ class _FilterChip extends StatelessWidget {
               ),
             ),
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class _CardOptionsSheet extends StatelessWidget {
-  const _CardOptionsSheet({required this.card, required this.isDark});
-
-  final SavedCard card;
-  final bool isDark;
-
-  @override
-  Widget build(BuildContext context) {
-    final muted = isDark ? const Color(0xFF94A3B8) : const Color(0xFF6B7280);
-    final text = isDark ? Colors.white : const Color(0xFF111827);
-    return SafeArea(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-            child: Row(
-              children: [
-                Container(
-                  width: 52,
-                  height: 34,
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(7),
-                    gradient: LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: CardTones.colors(card.colorTone),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        card.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
-                          color: text,
-                        ),
-                      ),
-                      Text(
-                        '${CardTypes.label(card.cardType)} · ${card.issuer} · '
-                        '•••• ${CardNumbers.last4(card.cardNumber)}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 13, color: muted),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-          if (!card.isDefault)
-            _SheetOption(
-              icon: Icons.star_outline_rounded,
-              label: 'Set as default',
-              color: text,
-              iconColor: muted,
-              onTap: () => Navigator.pop(context, 'default'),
-            ),
-          _SheetOption(
-            icon: Icons.edit_outlined,
-            label: 'Edit card',
-            color: text,
-            iconColor: muted,
-            onTap: () => Navigator.pop(context, 'edit'),
-          ),
-          _SheetOption(
-            icon: Icons.delete_outline,
-            label: 'Delete card',
-            color: const Color(0xFFEF4444),
-            iconColor: const Color(0xFFEF4444),
-            onTap: () => Navigator.pop(context, 'delete'),
-          ),
-          const SizedBox(height: 8),
-        ],
-      ),
-    );
-  }
-}
-
-class _SheetOption extends StatelessWidget {
-  const _SheetOption({
-    required this.icon,
-    required this.label,
-    required this.color,
-    required this.iconColor,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final String label;
-  final Color color;
-  final Color iconColor;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      child: Container(
-        height: 56,
-        padding: const EdgeInsets.symmetric(horizontal: 20),
-        child: Row(
-          children: [
-            Icon(icon, size: 24, color: iconColor),
-            const SizedBox(width: 16),
-            Text(label, style: TextStyle(fontSize: 16, color: color)),
-          ],
         ),
       ),
     );

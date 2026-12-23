@@ -134,7 +134,7 @@ void main() {
     expect(byKey('ledger-row-paid-month'), findsNothing);
     expect(find.textContaining('2% monthly · next '), findsOneWidget);
     expect(find.text('₹1,000 pending'), findsOneWidget);
-    expect(find.textContaining('interest & rent pending'), findsOneWidget);
+    expect(find.textContaining('interest pending'), findsOneWidget);
     await close(tester);
   });
 
@@ -280,5 +280,7 @@ void main() {
     expect(item.stopped, isTrue);
     expect(Upcoming.of(item), isNull);
     expect(data.total, 500);
+    expect(chargeKind([item]), 'recurring');
+    expect(chargeKind([]), 'interest');
   });
 }

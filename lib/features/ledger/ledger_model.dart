@@ -221,3 +221,10 @@ String chargeTitle(Transaction record, {DateTime? now}) {
       .replaceFirst(RegExp(r' \([^)]*\)'), '')
       .replaceAll(' ${(now ?? DateTime.now()).year}', '');
 }
+
+/// Which charges [items] hold, to word the totals: "interest", "recurring"
+/// or "both".
+String chargeKind(Iterable<LedgerItem> items) {
+  if (!items.any((i) => i.isRecurring)) return 'interest';
+  return items.every((i) => i.isRecurring) ? 'recurring' : 'both';
+}
