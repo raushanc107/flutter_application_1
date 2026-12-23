@@ -364,26 +364,6 @@ class SettingsScreen extends StatelessWidget {
                           color: Color(0xFF9CA3AF),
                         ),
                       ),
-                      const _Divider(),
-                      _buildSettingItem(
-                        icon: Icons.privacy_tip_outlined,
-                        label: 'Privacy Policy',
-                        description: 'How your data is handled',
-                        isDark: isDark,
-                        onTap: () async {
-                          await launchUrl(
-                            Uri.parse(
-                              'https://raushanc107.github.io/khatabook/privacy-policy.html',
-                            ),
-                            mode: LaunchMode.externalApplication,
-                          );
-                        },
-                        trailing: const Icon(
-                          Icons.open_in_new,
-                          size: 18,
-                          color: Color(0xFF9CA3AF),
-                        ),
-                      ),
                     ],
                   ),
                   Padding(
