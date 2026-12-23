@@ -1,465 +1,85 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:google_sign_in/google_sign_in.dart';
+
 import '../../core/services/backup_manager.dart';
 import '../../core/services/google_drive_auth_service.dart';
-import '../../core/providers/theme_provider.dart';
-import 'package:intl/intl.dart';
-import 'components/restore_backup_dialog.dart';
 import '../../core/ui/popups.dart';
+import 'backup_view.dart';
+import 'components/restore_backup_dialog.dart';
 
-class BackupSettingsScreen extends StatefulWidget {
+class BackupSettingsScreen extends StatelessWidget {
   const BackupSettingsScreen({super.key});
 
-  @override
-  State<BackupSettingsScreen> createState() => _BackupSettingsScreenState();
-}
+  Future<void> _connect(
+    BuildContext context,
+    GoogleDriveAuthService auth,
+  ) async {
+    try {
+      await auth.signIn();
+    } catch (e) {
+      if (context.mounted) {
+        showToast(context, 'Connection failed: $e', ToastKind.error);
+      }
+    }
+  }
 
-class _BackupSettingsScreenState extends State<BackupSettingsScreen> {
-  @override
-  void initState() {
-    super.initState();
+  Future<void> _backUp(BuildContext context, BackupManager manager) async {
+    final error = await manager.performBackup();
+    if (!context.mounted) return;
+    if (error == null) {
+      showToast(context, 'Backup successful!');
+    } else {
+      showToast(context, 'Backup failed: $error', ToastKind.error);
+    }
+  }
+
+  Future<void> _disconnect(
+    BuildContext context,
+    GoogleDriveAuthService auth,
+  ) async {
+    final confirm = await askSheet<bool>(
+      context,
+      title: 'Disconnect account?',
+      text:
+          'Auto backup will be turned off. Your backups on Drive '
+          'remain.',
+      choices: const [
+        (value: true, label: 'Disconnect', style: AskStyle.danger),
+        (value: null, label: 'Cancel', style: AskStyle.plain),
+      ],
+    );
+    if (confirm == true) await auth.signOut();
   }
 
   @override
   Widget build(BuildContext context) {
-    final themeProvider = Provider.of<ThemeProvider>(context);
-    final isDark =
-        themeProvider.themeMode == ThemeMode.dark ||
-        (themeProvider.themeMode == ThemeMode.system &&
-            MediaQuery.of(context).platformBrightness == Brightness.dark);
+    final manager = Provider.of<BackupManager>(context);
+    final auth = Provider.of<GoogleDriveAuthService>(context);
+    final user = auth.currentUser;
 
-    return Scaffold(
-      body: Container(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: isDark
-                ? [const Color(0xFF0F172A), const Color(0xFF1E293B)]
-                : [const Color(0xFFF8FAFC), const Color(0xFFEEF2FF)],
-          ),
-        ),
-        child: Column(
-          children: [
-            _buildHeader(context, isDark),
-            Expanded(
-              child: Consumer2<BackupManager, GoogleDriveAuthService>(
-                builder: (context, backupManager, authService, child) {
-                  final user = authService.currentUser;
-                  final isConnected = user != null;
-
-                  if (!isConnected) {
-                    return _buildConnectView(context, isDark, authService);
-                  }
-
-                  return ListView(
-                    padding: const EdgeInsets.symmetric(
-                      vertical: 24,
-                      horizontal: 16,
-                    ),
-                    children: [
-                      _buildAccountCard(context, user, isDark, authService),
-                      const SizedBox(height: 24),
-                      _buildSettingsSection(context, backupManager, isDark),
-                      const SizedBox(height: 24),
-                      _buildActionsSection(context, backupManager, isDark),
-                      const SizedBox(height: 24),
-                      _buildStatusSection(context, backupManager, isDark),
-                    ],
-                  );
-                },
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildHeader(BuildContext context, bool isDark) {
-    return Container(
-      padding: EdgeInsets.only(top: MediaQuery.of(context).padding.top),
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1E293B) : Colors.white,
-        border: Border(
-          bottom: BorderSide(
-            color: isDark ? const Color(0xFF334155) : const Color(0xFFE5E7EB),
-          ),
-        ),
-      ),
-      child: SizedBox(
-        height: 60,
-        child: Row(
-          children: [
-            const SizedBox(width: 8),
-            IconButton(
-              icon: const Icon(Icons.arrow_back),
-              onPressed: () => Navigator.pop(context),
-              color: isDark ? Colors.white : const Color(0xFF111827),
-            ),
-            const SizedBox(width: 4),
-            Text(
-              'Google Drive Backup',
-              style: TextStyle(
-                fontSize: 20,
-                fontWeight: FontWeight.w600,
-                color: isDark ? Colors.white : const Color(0xFF111827),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildConnectView(
-    BuildContext context,
-    bool isDark,
-    GoogleDriveAuthService authService,
-  ) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(
-              Icons.cloud_upload_outlined,
-              size: 80,
-              color: isDark ? const Color(0xFF64748B) : const Color(0xFF9CA3AF),
-            ),
-            const SizedBox(height: 24),
-            Text(
-              'Secure Cloud Backup',
-              style: TextStyle(
-                fontSize: 24,
-                fontWeight: FontWeight.bold,
-                color: isDark ? Colors.white : const Color(0xFF111827),
-              ),
-            ),
-            const SizedBox(height: 12),
-            Text(
-              'Connect your Google Drive to automatically backup your data and keep it safe.',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 16,
-                color: isDark
-                    ? const Color(0xFF94A3B8)
-                    : const Color(0xFF6B7280),
-              ),
-            ),
-            const SizedBox(height: 32),
-            ElevatedButton.icon(
-              onPressed: () async {
-                try {
-                  await authService.signIn();
-                } catch (e) {
-                  if (context.mounted) {
-                    showToast(
-                      context,
-                      'Connection failed: $e',
-                      ToastKind.error,
-                    );
-                  }
-                }
-              },
-              icon: const Icon(Icons.login),
-              label: const Text('Connect Google Drive'),
-              style: ElevatedButton.styleFrom(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 24,
-                  vertical: 12,
-                ),
-                backgroundColor: Theme.of(context).primaryColor,
-                foregroundColor: Colors.white,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildAccountCard(
-    BuildContext context,
-    GoogleSignInAccount user,
-    bool isDark,
-    GoogleDriveAuthService authService,
-  ) {
-    return Container(
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1E293B) : Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.05),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: ListTile(
-        contentPadding: const EdgeInsets.all(16),
-        leading: CircleAvatar(
-          backgroundImage: user.photoUrl != null
-              ? NetworkImage(user.photoUrl!)
-              : null,
-          child: user.photoUrl == null
-              ? Text(user.email[0].toUpperCase())
-              : null,
-        ),
-        title: Text(
-          user.displayName ?? 'Google User',
-          style: TextStyle(
-            fontWeight: FontWeight.w600,
-            color: isDark ? Colors.white : const Color(0xFF111827),
-          ),
-        ),
-        subtitle: Text(
-          user.email,
-          style: TextStyle(
-            color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF6B7280),
-          ),
-        ),
-        trailing: IconButton(
-          icon: const Icon(Icons.logout, color: Colors.red),
-          onPressed: () async {
-            final confirm = await askSheet<bool>(
-              context,
-              title: 'Disconnect account?',
-              text:
-                  'Auto backup will be turned off. Your backups on Drive '
-                  'remain.',
-              choices: const [
-                (value: true, label: 'Disconnect', style: AskStyle.danger),
-                (value: null, label: 'Cancel', style: AskStyle.plain),
-              ],
-            );
-
-            if (confirm == true) {
-              await authService.signOut();
-            }
-          },
-        ),
-      ),
-    );
-  }
-
-  Widget _buildSettingsSection(
-    BuildContext context,
-    BackupManager manager,
-    bool isDark,
-  ) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: const EdgeInsets.only(left: 8, bottom: 8),
-          child: Text(
-            'SETTINGS',
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.bold,
-              color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF6B7280),
-            ),
-          ),
-        ),
-        Container(
-          decoration: BoxDecoration(
-            color: isDark ? const Color(0xFF1E293B) : Colors.white,
-            borderRadius: BorderRadius.circular(16),
-          ),
-          child: Column(
-            children: [
-              if (kIsWeb)
-                const Padding(
-                  padding: EdgeInsets.all(16.0),
-                  child: Text(
-                    'Auto-backup is only available on the mobile app.',
-                    style: TextStyle(color: Colors.grey),
-                    textAlign: TextAlign.center,
-                  ),
-                )
-              else ...[
-                SwitchListTile(
-                  title: const Text('Auto Backup'),
-                  subtitle: const Text(
-                    'Automatically backup data periodically',
-                  ),
-                  value: manager.autoBackupEnabled,
-                  onChanged: (value) => manager.updateSettings(enabled: value),
-                  activeThumbColor: Theme.of(context).primaryColor,
-                ),
-                if (manager.autoBackupEnabled) ...[
-                  const Divider(height: 1, indent: 16, endIndent: 16),
-                  ListTile(
-                    title: const Text('Frequency'),
-                    trailing: Text(
-                      '${manager.frequency[0].toUpperCase()}'
-                      '${manager.frequency.substring(1)}',
-                    ),
-                    onTap: () async {
-                      final value = await pickFromList<String>(
-                        context,
-                        title: 'Backup frequency',
-                        selected: manager.frequency,
-                        options: const {
-                          'daily': ('Daily', null),
-                          'weekly': ('Weekly', null),
-                          'monthly': ('Monthly', null),
-                        },
-                      );
-                      if (value != null) {
-                        manager.updateSettings(frequency: value);
-                      }
-                    },
-                  ),
-                  const Divider(height: 1, indent: 16, endIndent: 16),
-                  SwitchListTile(
-                    title: const Text('WiFi Only'),
-                    subtitle: const Text('Backup only when connected to WiFi'),
-                    value: manager.wifiOnly,
-                    onChanged: (value) =>
-                        manager.updateSettings(wifiOnly: value),
-                    activeThumbColor: Theme.of(context).primaryColor,
-                  ),
-                ],
-              ],
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildActionsSection(
-    BuildContext context,
-    BackupManager manager,
-    bool isDark,
-  ) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: const EdgeInsets.only(left: 8, bottom: 8),
-          child: Text(
-            'ACTIONS',
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.bold,
-              color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF6B7280),
-            ),
-          ),
-        ),
-        Container(
-          decoration: BoxDecoration(
-            color: isDark ? const Color(0xFF1E293B) : Colors.white,
-            borderRadius: BorderRadius.circular(16),
-          ),
-          child: Column(
-            children: [
-              ListTile(
-                leading: const Icon(Icons.cloud_upload),
-                title: const Text('Backup Now'),
-                trailing: manager.isBackingUp
-                    ? const SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.chevron_right),
-                onTap: manager.isBackingUp
-                    ? null
-                    : () async {
-                        showToast(
-                          context,
-                          'Starting backup...',
-                          ToastKind.info,
-                        );
-                        final error = await manager.performBackup();
-                        if (context.mounted) {
-                          if (error == null) {
-                            showToast(context, 'Backup successful!');
-                          } else {
-                            showToast(
-                              context,
-                              'Backup failed: $error',
-                              ToastKind.error,
-                            );
-                          }
-                        }
-                      },
-              ),
-              const Divider(height: 1, indent: 16, endIndent: 16),
-              ListTile(
-                leading: const Icon(Icons.restore),
-                title: const Text('Restore from Drive'),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () {
-                  showRestoreSheet(context);
-                },
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildStatusSection(
-    BuildContext context,
-    BackupManager manager,
-    bool isDark,
-  ) {
-    if (manager.lastBackupTime == null) return const SizedBox.shrink();
-
-    final dateFormat = DateFormat.yMMMd().add_jm();
-    final statusColor = manager.lastBackupStatus == 'success'
-        ? Colors.green
-        : Colors.red;
-
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: statusColor.withOpacity(0.1),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: statusColor.withOpacity(0.3)),
-      ),
-      child: Row(
-        children: [
-          Icon(
-            manager.lastBackupStatus == 'success'
-                ? Icons.check_circle_outline
-                : Icons.error_outline,
-            color: statusColor,
-          ),
-          const SizedBox(width: 12),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                manager.lastBackupStatus == 'success'
-                    ? 'Last Backup Successful'
-                    : 'Last Backup Failed',
-                style: TextStyle(
-                  fontWeight: FontWeight.bold,
-                  color: statusColor,
-                ),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                dateFormat.format(manager.lastBackupTime!),
-                style: TextStyle(
-                  fontSize: 12,
-                  color: isDark ? Colors.white70 : Colors.black54,
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
+    if (user == null) {
+      return BackupConnectView(onConnect: () => _connect(context, auth));
+    }
+    final status = manager.lastBackupStatus;
+    return BackupView(
+      name: user.displayName ?? 'Google User',
+      email: user.email,
+      photoUrl: user.photoUrl,
+      // Automatic backup only runs in the mobile app.
+      schedules: !kIsWeb,
+      auto: manager.autoBackupEnabled,
+      frequency: manager.frequency,
+      wifiOnly: manager.wifiOnly,
+      busy: manager.isBackingUp,
+      failed: status != null && status != 'success',
+      lastBackup: manager.lastBackupTime,
+      onBackUp: () => _backUp(context, manager),
+      onAuto: (on) => manager.updateSettings(enabled: on),
+      onFrequency: (value) => manager.updateSettings(frequency: value),
+      onWifiOnly: (on) => manager.updateSettings(wifiOnly: on),
+      onRestore: () => showRestoreSheet(context),
+      onDisconnect: () => _disconnect(context, auth),
     );
   }
 }
