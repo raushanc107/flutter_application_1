@@ -12,6 +12,7 @@ import 'popups.dart';
 /// Line icons of the settings screens, on a 24×24 grid.
 class PageIcons {
   static const back = 'M15 5l-7 7 7 7';
+  static const widgets = 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h16v7H4z';
   static const bell = 'M5 17h14l-2-3V10l-2-4-3-1-3 1-2 4v4zM10 20h4';
   static const go = 'M9 5l7 7-7 7';
   static const out = 'M8 16l9-9M9 7h8v8';

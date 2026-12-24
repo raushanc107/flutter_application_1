@@ -8,6 +8,7 @@ import '../../core/providers/language_provider.dart';
 import '../../core/providers/theme_provider.dart';
 import '../../core/services/backup_manager.dart';
 import '../../core/services/backup_service.dart';
+import '../../core/services/widgets/widget_phone.dart';
 import '../../core/services/reminders/reminder_phone.dart';
 import '../../core/services/reminders/reminder_settings.dart';
 import '../../core/ui/page.dart';
@@ -20,6 +21,7 @@ import 'components/language_selection_dialog.dart';
 import 'components/reminder_template_dialog.dart';
 import 'components/theme_selection_dialog.dart';
 import 'notification_settings_screen.dart';
+import 'widget_settings_screen.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
@@ -103,6 +105,13 @@ class SettingsScreen extends StatelessWidget {
               title: t('n_title'),
               value: t(reminders.on ? 'n_on' : 'n_off'),
               onTap: () => _open(context, const NotificationSettingsScreen()),
+            ),
+          if (WidgetPhone.supported)
+            PageRow(
+              key: const ValueKey('settings-widgets'),
+              icon: PageIcons.widgets,
+              title: t('w_title'),
+              onTap: () => _open(context, const WidgetSettingsScreen()),
             ),
         ]),
         PageGroup(t('s_money'), [

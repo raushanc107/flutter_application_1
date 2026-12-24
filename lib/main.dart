@@ -21,6 +21,7 @@ import 'core/services/backup_service.dart';
 import 'core/services/backup_manager.dart';
 import 'core/services/reminders/reminder_host.dart';
 import 'core/services/reminders/reminder_settings.dart';
+import 'core/services/widgets/widget_settings.dart';
 
 import 'package:workmanager/workmanager.dart';
 import 'core/services/background_backup_service.dart';
@@ -49,6 +50,7 @@ void main() {
         ChangeNotifierProvider(create: (_) => ThemeProvider()),
         ChangeNotifierProvider(create: (_) => LanguageProvider()),
         ChangeNotifierProvider(create: (_) => ReminderSettings()),
+        ChangeNotifierProvider(create: (_) => WidgetSettings()),
 
         // Backup Providers
         ChangeNotifierProvider<GoogleDriveAuthService>.value(

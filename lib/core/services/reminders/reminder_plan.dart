@@ -67,11 +67,43 @@ List<Reminder> planReminders({
   required DateTime now,
   required int minutes,
 }) {
-  DateTime day(DateTime d) => DateTime(d.year, d.month, d.day);
   DateTime at(DateTime d) =>
       DateTime(d.year, d.month, d.day, minutes ~/ 60, minutes % 60);
   DateTime later(DateTime d) => DateTime(d.year, d.month, d.day + followUpDays);
   final horizon = DateTime(now.year + 1, now.month, now.day);
+
+  final charges = openCharges(
+    customers: customers,
+    transactions: transactions,
+    schedules: schedules,
+    include: (date) => at(date).isAfter(now),
+    horizon: horizon,
+  );
+
+  final byDay = <DateTime, List<DueCharge>>{};
+  for (final charge in charges) {
+    (byDay[charge.day] ??= []).add(charge);
+  }
+  final reminders = <Reminder>[
+    for (final MapEntry(key: date, value: due) in byDay.entries) ...[
+      if (at(date).isAfter(now)) Reminder(at(date), false, due),
+      if (at(later(date)).isAfter(now)) Reminder(at(later(date)), true, due),
+    ],
+  ]..sort((a, b) => a.at.compareTo(b.at));
+  return reminders.take(maxReminders).toList();
+}
+
+/// What is unpaid in the ledger, followed by what the running loans and
+/// recurring payments will charge up to [horizon], on the dates [include]
+/// accepts.
+List<DueCharge> openCharges({
+  required List<Customer> customers,
+  required List<Transaction> transactions,
+  required List<RecurringTransaction> schedules,
+  required bool Function(DateTime date) include,
+  required DateTime horizon,
+}) {
+  DateTime day(DateTime d) => DateTime(d.year, d.month, d.day);
 
   final names = {
     for (final c in customers)
@@ -116,7 +148,7 @@ List<Reminder> planReminders({
     var added = 0;
     // A daily charge alone would otherwise fill the whole year.
     while (!date.isAfter(horizon) && added < maxReminders) {
-      if (at(date).isAfter(now)) {
+      if (include(date)) {
         charges.add(of(day(date)));
         added++;
       }
@@ -175,15 +207,5 @@ List<Reminder> planReminders({
     );
   }
 
-  final byDay = <DateTime, List<DueCharge>>{};
-  for (final charge in charges) {
-    (byDay[charge.day] ??= []).add(charge);
-  }
-  final reminders = <Reminder>[
-    for (final MapEntry(key: date, value: due) in byDay.entries) ...[
-      if (at(date).isAfter(now)) Reminder(at(date), false, due),
-      if (at(later(date)).isAfter(now)) Reminder(at(later(date)), true, due),
-    ],
-  ]..sort((a, b) => a.at.compareTo(b.at));
-  return reminders.take(maxReminders).toList();
+  return charges;
 }

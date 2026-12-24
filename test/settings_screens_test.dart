@@ -4,6 +4,7 @@ import 'package:khatabook/core/providers/language_provider.dart';
 import 'package:khatabook/core/providers/theme_provider.dart';
 import 'package:khatabook/core/services/backup_manager.dart';
 import 'package:khatabook/core/services/reminders/reminder_settings.dart';
+import 'package:khatabook/core/services/widgets/widget_settings.dart';
 import 'package:khatabook/features/settings/backup_view.dart';
 import 'package:khatabook/features/settings/settings_screen.dart';
 import 'package:provider/provider.dart';
@@ -29,6 +30,7 @@ Future<void> show(WidgetTester tester, Widget screen) async {
         ChangeNotifierProvider(create: (_) => LanguageProvider()),
         ChangeNotifierProvider(create: (_) => ThemeProvider()),
         ChangeNotifierProvider(create: (_) => ReminderSettings()),
+        ChangeNotifierProvider(create: (_) => WidgetSettings()),
         ChangeNotifierProvider<BackupManager>(create: (_) => FakeBackup()),
       ],
       child: MaterialApp(home: screen),

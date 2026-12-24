@@ -9,7 +9,7 @@ import 'reminder_plan.dart';
 final _whole = NumberFormat('#,##,##0', 'en_IN');
 final _paise = NumberFormat('#,##,##0.00', 'en_IN');
 
-String _rupees(double amount) =>
+String rupees(double amount) =>
     '₹${((amount - amount.roundToDouble()).abs() < 0.005 ? _whole : _paise).format(amount)}';
 
 ({String title, String body}) reminderText(Reminder reminder, String lang) {
@@ -32,7 +32,7 @@ String _rupees(double amount) =>
   if (one) {
     final first = charges.first;
     final values = {
-      'amount': _rupees(collect + pay),
+      'amount': rupees(collect + pay),
       'name': first.name,
       'date': DateFormat('d MMMM').format(first.day),
     };
@@ -53,14 +53,14 @@ String _rupees(double amount) =>
       body: !single
           ? t('n_several_today', {'n': '${charges.length}'})
           : interest
-          ? t('n_interest_today', {'principal': _rupees(first.principal!)})
+          ? t('n_interest_today', {'principal': rupees(first.principal!)})
           : t('n_due_today', {'note': first.note}),
     );
   }
 
   final totals = [
-    if (collect > 0) t('n_to_collect', {'amount': _rupees(collect)}),
-    if (pay > 0) t('n_to_pay', {'amount': _rupees(pay)}),
+    if (collect > 0) t('n_to_collect', {'amount': rupees(collect)}),
+    if (pay > 0) t('n_to_pay', {'amount': rupees(pay)}),
   ].join(' · ');
   final names = {for (final c in charges) c.name}.join(', ');
   return (

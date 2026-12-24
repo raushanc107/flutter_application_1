@@ -1,0 +1,9 @@
+<resources>
+    <string name="widget_balance">Balance</string>
+    <string name="widget_due">Due now</string>
+    <string name="widget_interest">Interest</string>
+    <string name="widget_attention">Balance and due</string>
+    <string name="widget_upcoming">Coming up</string>
+    <string name="widget_overview">Overview</string>
+    <string name="widget_strip">Strip with add button</string>
+</resources>

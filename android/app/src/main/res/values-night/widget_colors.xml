@@ -1,0 +1,11 @@
+<resources>
+    <color name="w_bg">#0E1420</color>
+    <color name="w_text">#F3F4F6</color>
+    <color name="w_mute">#8590A5</color>
+    <color name="w_line">#1D2535</color>
+    <color name="w_soft">#171F2E</color>
+    <color name="w_get">#34D399</color>
+    <color name="w_give">#F87171</color>
+    <color name="w_warn">#FBBF24</color>
+    <color name="w_brand">#4F46E5</color>
+</resources>
