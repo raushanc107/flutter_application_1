@@ -56,7 +56,7 @@ class _CardFaceState extends State<CardFace> {
   Widget build(BuildContext context) {
     final colors = CardTones.colors(widget.tone);
     final interactive = widget.onToggleReveal != null;
-    final shown = widget.revealed && interactive;
+    final shown = widget.revealed;
     final number = shown
         ? CardNumbers.format(widget.cardNumber)
         : CardNumbers.mask(widget.cardNumber);

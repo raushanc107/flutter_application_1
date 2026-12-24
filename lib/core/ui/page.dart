@@ -39,11 +39,15 @@ class PageScaffold extends StatefulWidget {
   /// Held at the foot of the screen while the rest is short.
   final Widget? foot;
 
+  /// A button that floats over the bottom corner.
+  final Widget? floating;
+
   const PageScaffold({
     super.key,
     required this.title,
     required this.children,
     this.foot,
+    this.floating,
   });
 
   @override
@@ -58,11 +62,13 @@ class _PageScaffoldState extends State<PageScaffold> {
     final c = LedgerColors.of(context);
     final inset = MediaQuery.viewPaddingOf(context);
     final dark = Theme.of(context).brightness == Brightness.dark;
-    final below = math.max(40.0, inset.bottom);
+    final below =
+        math.max(40.0, inset.bottom) + (widget.floating == null ? 0 : 66);
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
       child: Scaffold(
         backgroundColor: c.bg,
+        floatingActionButton: widget.floating,
         body: SafeArea(
           top: false,
           bottom: false,
