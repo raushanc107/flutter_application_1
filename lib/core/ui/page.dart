@@ -62,11 +62,10 @@ class _PageScaffoldState extends State<PageScaffold> {
   Widget build(BuildContext context) {
     final c = LedgerColors.of(context);
     final inset = MediaQuery.viewPaddingOf(context);
-    final dark = Theme.of(context).brightness == Brightness.dark;
     final below =
         math.max(40.0, inset.bottom) + (widget.floating == null ? 0 : 66);
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
+      value: c.systemBars,
       child: Scaffold(
         backgroundColor: c.bg,
         floatingActionButton: widget.floating,

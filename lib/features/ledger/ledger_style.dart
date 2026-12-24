@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 /// Colours, type and icons of the ledger design.
 class LedgerColors {
@@ -40,6 +41,21 @@ class LedgerColors {
     warn: Color(0xFFFBBF24),
     accent: Color(0xFFA5B4FC),
   );
+
+  /// The phone's own bars at the top and bottom, in the screen's colour.
+  /// Without this Android tints the top one grey.
+  SystemUiOverlayStyle get systemBars {
+    final icons = this == dark ? Brightness.light : Brightness.dark;
+    return SystemUiOverlayStyle(
+      statusBarColor: const Color(0x00000000),
+      statusBarIconBrightness: icons,
+      // iOS names the bar's own brightness, not the icons'.
+      statusBarBrightness: this == dark ? Brightness.dark : Brightness.light,
+      systemNavigationBarColor: bg,
+      systemNavigationBarIconBrightness: icons,
+      systemNavigationBarDividerColor: bg,
+    );
+  }
 
   static LedgerColors of(BuildContext context) =>
       Theme.of(context).brightness == Brightness.dark ? dark : light;

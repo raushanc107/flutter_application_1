@@ -170,9 +170,8 @@ class _HomeViewState extends State<HomeView> {
   Widget build(BuildContext context) {
     final c = LedgerColors.of(context);
     final inset = MediaQuery.viewPaddingOf(context);
-    final dark = Theme.of(context).brightness == Brightness.dark;
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
+      value: c.systemBars,
       child: Scaffold(
         backgroundColor: c.bg,
         body: SafeArea(

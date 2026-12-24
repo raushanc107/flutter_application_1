@@ -87,9 +87,8 @@ class _LedgerViewState extends State<LedgerView> {
   Widget build(BuildContext context) {
     final c = LedgerColors.of(context);
     final inset = MediaQuery.viewPaddingOf(context);
-    final dark = Theme.of(context).brightness == Brightness.dark;
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
+      value: c.systemBars,
       child: Scaffold(
         backgroundColor: c.bg,
         // Keep clear of the camera cutout when the phone is sideways.
