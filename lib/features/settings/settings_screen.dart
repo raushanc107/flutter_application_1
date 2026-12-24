@@ -8,6 +8,8 @@ import '../../core/providers/language_provider.dart';
 import '../../core/providers/theme_provider.dart';
 import '../../core/services/backup_manager.dart';
 import '../../core/services/backup_service.dart';
+import '../../core/services/reminders/reminder_phone.dart';
+import '../../core/services/reminders/reminder_settings.dart';
 import '../../core/ui/page.dart';
 import '../../core/ui/popups.dart';
 import '../cards/card_management_screen.dart';
@@ -17,6 +19,7 @@ import 'components/factory_reset_dialog.dart';
 import 'components/language_selection_dialog.dart';
 import 'components/reminder_template_dialog.dart';
 import 'components/theme_selection_dialog.dart';
+import 'notification_settings_screen.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
@@ -61,6 +64,7 @@ class SettingsScreen extends StatelessWidget {
     final language = Provider.of<LanguageProvider>(context);
     final backup = Provider.of<BackupManager>(context);
     final c = LedgerColors.of(context);
+    final reminders = Provider.of<ReminderSettings>(context);
     String t(String key) => popText(context, key);
 
     return PageScaffold(
@@ -91,6 +95,15 @@ class SettingsScreen extends StatelessWidget {
             about: t('s_reminder_about'),
             onTap: () => showReminderTemplates(context),
           ),
+          // There are no scheduled notifications on the web.
+          if (ReminderPhone.supported)
+            PageRow(
+              key: const ValueKey('settings-notifications'),
+              icon: PageIcons.bell,
+              title: t('n_title'),
+              value: t(reminders.on ? 'n_on' : 'n_off'),
+              onTap: () => _open(context, const NotificationSettingsScreen()),
+            ),
         ]),
         PageGroup(t('s_money'), [
           PageRow(

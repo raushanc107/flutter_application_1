@@ -14,12 +14,13 @@ import 'core/database/unsupported.dart'
     as db_connection;
 
 import 'package:flutter_localizations/flutter_localizations.dart';
-import 'core/services/interest_service.dart';
-import 'core/services/recurring_service.dart';
+import 'core/services/due_charges.dart';
 import 'core/services/google_drive_auth_service.dart';
 import 'core/services/google_drive_storage_service.dart';
 import 'core/services/backup_service.dart';
 import 'core/services/backup_manager.dart';
+import 'core/services/reminders/reminder_host.dart';
+import 'core/services/reminders/reminder_settings.dart';
 
 import 'package:workmanager/workmanager.dart';
 import 'core/services/background_backup_service.dart';
@@ -47,6 +48,7 @@ void main() {
         ),
         ChangeNotifierProvider(create: (_) => ThemeProvider()),
         ChangeNotifierProvider(create: (_) => LanguageProvider()),
+        ChangeNotifierProvider(create: (_) => ReminderSettings()),
 
         // Backup Providers
         ChangeNotifierProvider<GoogleDriveAuthService>.value(
@@ -77,26 +79,7 @@ Future<void> _initializeStartupServices(
     }
   }
 
-  try {
-    await InterestService(database).checkAndGenerateInterest();
-  } catch (e, stack) {
-    debugPrint('Error generating interest: $e');
-    debugPrint(stack.toString());
-  }
-
-  try {
-    await RecurringService.checkAndGenerateDueTransactions(database);
-  } catch (e, stack) {
-    debugPrint('Error generating recurring transactions: $e');
-    debugPrint(stack.toString());
-  }
-
-  try {
-    await database.recalculateAllBalances();
-  } catch (e, stack) {
-    debugPrint('Error recalculating customer balances: $e');
-    debugPrint(stack.toString());
-  }
+  await addDueCharges(database);
 
   try {
     await authService.init();
@@ -183,7 +166,7 @@ class KhatabookApp extends StatelessWidget {
           iconTheme: IconThemeData(color: Colors.white),
         ),
       ),
-      home: const DashboardScreen(),
+      home: const ReminderHost(child: DashboardScreen()),
     );
   }
 }

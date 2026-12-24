@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
+import '../../core/services/reminders/reminder_host.dart';
 import '../../core/database/database.dart';
 import '../ledger/ledger_model.dart';
 import '../ledger/ledger_sheets.dart';
@@ -65,6 +66,20 @@ class _HomeViewState extends State<HomeView> {
   void initState() {
     super.initState();
     _scroll.addListener(_onScroll);
+    // A tapped reminder asks for those needing attention.
+    showAttention.addListener(_onReminder);
+    if (showAttention.value) _takeReminder();
+  }
+
+  void _takeReminder() {
+    showAttention.value = false;
+    _alertsOnly = true;
+    _show = CustomerShow.all;
+    _search.clear();
+  }
+
+  void _onReminder() {
+    if (showAttention.value) setState(_takeReminder);
   }
 
   void _onScroll() {
@@ -85,6 +100,7 @@ class _HomeViewState extends State<HomeView> {
 
   @override
   void dispose() {
+    showAttention.removeListener(_onReminder);
     _scroll.dispose();
     _search.dispose();
     super.dispose();

@@ -44,6 +44,7 @@ class PopIcons {
   static const date = 'M4 6h16v14H4zM4 10h16M8 3v5M16 3v5';
   static const copy = 'M9 9h11v11H9zM5 15H4V4h11v1';
   static const time = 'M12 8v4l3 2';
+  static const timeFace = (12.0, 12.0, 9.0);
   static const edit = 'M4 20h4L19 9l-4-4L4 16zM13 7l4 4';
   static const check = 'M5 12l5 5 9-10';
   static const hide =

@@ -12,6 +12,7 @@ import 'popups.dart';
 /// Line icons of the settings screens, on a 24×24 grid.
 class PageIcons {
   static const back = 'M15 5l-7 7 7 7';
+  static const bell = 'M5 17h14l-2-3V10l-2-4-3-1-3 1-2 4v4zM10 20h4';
   static const go = 'M9 5l7 7-7 7';
   static const out = 'M8 16l9-9M9 7h8v8';
   static const language =
@@ -213,9 +214,13 @@ class PageRow extends StatelessWidget {
   final bool danger;
   final VoidCallback? onTap;
 
+  /// A circle drawn with [icon].
+  final (double, double, double)? circle;
+
   const PageRow({
     super.key,
     required this.icon,
+    this.circle,
     required this.title,
     this.about,
     this.value,
@@ -234,7 +239,7 @@ class PageRow extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 13),
         child: Row(
           children: [
-            HomeIcon(icon, color: danger ? c.give : c.mute),
+            HomeIcon(icon, color: danger ? c.give : c.mute, circle: circle),
             const SizedBox(width: 14),
             Expanded(
               child: Column(

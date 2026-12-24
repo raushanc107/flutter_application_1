@@ -10,6 +10,9 @@ import workmanager_apple
   ) -> Bool {
     WorkmanagerPlugin.registerPeriodicTask(withIdentifier: "com.khatabook.backup.periodic", frequency: nil)
 
+    // Lets reminders be shown and their taps reach the app.
+    UNUserNotificationCenter.current().delegate = self as UNUserNotificationCenterDelegate
+
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
 

@@ -163,11 +163,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
         transaction.date.month,
         transaction.date.day,
       );
-      if (isInterest
-          ? dueDate.isAfter(startOfToday)
-          : !dueDate.isBefore(startOfToday)) {
-        continue;
-      }
+      // Due today counts, for interest and recurring alike.
+      if (dueDate.isAfter(startOfToday)) continue;
 
       final soFar =
           alertsByCustomer[transaction.customerId] ?? const CustomerAlerts();
