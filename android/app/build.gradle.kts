@@ -9,7 +9,7 @@ plugins {
 }
 
 configure<com.android.build.api.dsl.ApplicationExtension> {
-    namespace = "np.org.aarambhafoundation.hisabdiary"
+    namespace = "io.github.raushanc107.hisabdiary"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
@@ -22,7 +22,7 @@ configure<com.android.build.api.dsl.ApplicationExtension> {
 
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "np.org.aarambhafoundation.hisabdiary"
+        applicationId = "io.github.raushanc107.hisabdiary"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion

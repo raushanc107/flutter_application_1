@@ -1,4 +1,4 @@
-package np.org.aarambhafoundation.hisabdiary
+package io.github.raushanc107.hisabdiary
 
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
