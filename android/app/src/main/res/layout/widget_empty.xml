@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@android:id/background" android:orientation="vertical" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/widget_bg" android:padding="15dp" >
+<TextView android:layout_width="match_parent" android:layout_height="match_parent" android:textSize="12dp" android:textColor="@color/w_mute" android:maxLines="3" android:ellipsize="end" android:includeFontPadding="false" android:text="Open Hisab Diary once to fill this widget" android:gravity="center"/>
+</LinearLayout>

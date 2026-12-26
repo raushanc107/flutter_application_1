@@ -11,14 +11,19 @@
     h2 { font-size: 1.15rem; margin-top: 2em; }
     a { color: #4f46e5; }
     .date { color: #6b7280; margin-top: 0; }
+    /* Stays on screen: installed on a home screen there are no browser buttons. */
+    nav { position: sticky; top: 0; margin: -24px -20px 8px; padding: calc(12px + env(safe-area-inset-top)) 20px 10px; background: inherit; }
+    nav a { display: inline-block; padding: 6px 14px; border-radius: 99px; background: #f5f6f9; font-weight: 600; font-size: 15px; text-decoration: none; }
     @media (prefers-color-scheme: dark) {
       body { background: #0f172a; color: #e5e7eb; }
       a { color: #a5b4fc; }
       .date { color: #9ca3af; }
+      nav a { background: #1e293b; }
     }
   </style>
 </head>
 <body>
+  <nav><a href="./" id="back">&lsaquo; Back</a></nav>
   <h1>Hisab Diary Privacy Policy</h1>
   <p class="date">Effective 24 December 2026</p>
 
@@ -125,5 +130,14 @@
   <h2>Contact us</h2>
   <p>Hisab Diary<br>
   <a href="mailto:ring-owlet.3f@icloud.com">ring-owlet.3f@icloud.com</a></p>
+  <script>
+    document.getElementById('back').addEventListener('click', function (e) {
+      e.preventDefault();
+      if (history.length > 1) return history.back();
+      // Opened in a tab of its own: close it, or else open the app here.
+      window.close();
+      setTimeout(function () { location.href = './'; }, 200);
+    });
+  </script>
 </body>
 </html>

@@ -2,26 +2,33 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_contacts/flutter_contacts.dart';
-import '../../core/localization/translations.dart';
-import '../../core/providers/language_provider.dart';
 import '../../core/database/database.dart';
+import '../../core/ui/popups.dart';
 import 'package:drift/drift.dart' as drift;
 import 'package:uuid/uuid.dart';
 
-class AddCustomerDialog extends StatefulWidget {
+/// The sheet to add a customer, or change [customer].
+Future<void> showCustomerForm(BuildContext context, {Customer? customer}) =>
+    showLedgerSheet<void>(
+      context,
+      (_) => CustomerForm(customer: customer),
+      framed: true,
+    );
+
+class CustomerForm extends StatefulWidget {
   final Customer? customer;
-  const AddCustomerDialog({super.key, this.customer});
+  const CustomerForm({super.key, this.customer});
 
   @override
-  State<AddCustomerDialog> createState() => _AddCustomerDialogState();
+  State<CustomerForm> createState() => _CustomerFormState();
 }
 
-class _AddCustomerDialogState extends State<AddCustomerDialog> {
-  final _formKey = GlobalKey<FormState>();
+class _CustomerFormState extends State<CustomerForm> {
   late final TextEditingController _nameController;
   late final TextEditingController _phoneController;
   bool _isLoadingContact = false;
   bool _isExcluded = false;
+  bool _nameMissing = false;
 
   @override
   void initState() {
@@ -65,37 +72,40 @@ class _AddCustomerDialogState extends State<AddCustomerDialog> {
   @override
   Widget build(BuildContext context) {
     final isEditing = widget.customer != null;
-    final lang = Provider.of<LanguageProvider>(context).locale.languageCode;
-    return AlertDialog(
-      backgroundColor: Theme.of(context).cardColor,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      title: Text(
-        isEditing
-            ? AppTranslations.get(lang, 'edit_customer')
-            : AppTranslations.get(lang, 'new_customer'),
-        style: TextStyle(
-          fontSize: 20,
-          fontWeight: FontWeight.w600,
-          color: Theme.of(context).brightness == Brightness.dark
-              ? Colors.white
-              : const Color(0xFF111827),
-        ),
+    final c = LedgerColors.of(context);
+    String t(String key) => popText(context, key);
+
+    return PopScaffold(
+      title: t(isEditing ? 'p_edit_customer' : 'p_new_customer'),
+      footer: PopButton(
+        key: const ValueKey('customer-save'),
+        label: t(isEditing ? 'p_save' : 'p_add_customer'),
+        onTap: _submit,
       ),
-      content: Form(
-        key: _formKey,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextFormField(
-              controller: _nameController,
-              decoration: InputDecoration(
-                labelText: AppTranslations.get(lang, 'name_label'),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                suffixIcon: (_canImportContacts)
-                    ? IconButton(
-                        icon: _isLoadingContact
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+          child: PopField(
+            key: const ValueKey('customer-name'),
+            controller: _nameController,
+            hint: t('p_customer_name'),
+            icon: PopIcons.person,
+            circle: (12, 8, 4),
+            autofocus: !isEditing,
+            capitalization: TextCapitalization.words,
+            action: TextInputAction.next,
+            onChanged: (_) => setState(() => _nameMissing = false),
+            trailing: !_canImportContacts
+                ? null
+                : Semantics(
+                    button: true,
+                    label: t('p_contacts'),
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: _isLoadingContact ? null : _pickContact,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        child: _isLoadingContact
                             ? const SizedBox(
                                 width: 20,
                                 height: 20,
@@ -103,83 +113,41 @@ class _AddCustomerDialogState extends State<AddCustomerDialog> {
                                   strokeWidth: 2,
                                 ),
                               )
-                            : const Icon(Icons.contacts_outlined),
-                        onPressed: _isLoadingContact ? null : _pickContact,
-                        color: const Color(0xFF6B7280),
-                      )
-                    : null,
-              ),
-              autofocus: true,
-              validator: (value) {
-                if (value == null || value.trim().isEmpty) {
-                  return AppTranslations.get(lang, 'name_error');
-                }
-                return null;
-              },
-            ),
-            const SizedBox(height: 16),
-            TextFormField(
-              controller: _phoneController,
-              decoration: InputDecoration(
-                labelText: AppTranslations.get(lang, 'phone_label'),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-              keyboardType: TextInputType.phone,
-            ),
-            const SizedBox(height: 12),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text(
-                AppTranslations.get(lang, 'exclude_customer_switch'),
-                style: const TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              subtitle: Text(
-                AppTranslations.get(lang, 'exclude_customer_desc'),
-                style: TextStyle(
-                  fontSize: 12,
-                  color: Theme.of(context).brightness == Brightness.dark
-                      ? const Color(0xFF94A3B8)
-                      : const Color(0xFF6B7280),
-                ),
-              ),
-              value: _isExcluded,
-              onChanged: (val) => setState(() => _isExcluded = val),
-              activeThumbColor: const Color(0xFF4F46E5),
-            ),
-          ],
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: Text(AppTranslations.get(lang, 'cancel')),
-        ),
-        ElevatedButton(
-          style: ElevatedButton.styleFrom(
-            backgroundColor: const Color(0xFF4F46E5),
-            foregroundColor: Colors.white,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-            ),
+                            : HomeIcon(
+                                HomeIcons.addUser,
+                                circle: (9, 8, 4),
+                                color: c.mute,
+                              ),
+                      ),
+                    ),
+                  ),
           ),
-          onPressed: _submit,
-          child: Text(
-            isEditing
-                ? AppTranslations.get(lang, 'save')
-                : AppTranslations.get(lang, 'add'),
+        ),
+        PopError(_nameMissing ? t('p_name_needed') : null),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+          child: PopField(
+            key: const ValueKey('customer-phone'),
+            controller: _phoneController,
+            hint: t('p_phone'),
+            keyboard: TextInputType.phone,
           ),
+        ),
+        PopSwitch(
+          title: t('p_exclude'),
+          about: t('p_exclude_customer_about'),
+          value: _isExcluded,
+          onChanged: (val) => setState(() => _isExcluded = val),
         ),
       ],
     );
   }
 
   void _submit() async {
-    if (!_formKey.currentState!.validate()) return;
+    if (_nameController.text.trim().isEmpty) {
+      setState(() => _nameMissing = true);
+      return;
+    }
 
     final name = _nameController.text.trim();
     final phone = _phoneController.text.trim();

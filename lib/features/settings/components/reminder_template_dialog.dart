@@ -1,5 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../../../core/ui/popups.dart';
+
+Future<void> showReminderTemplates(BuildContext context) =>
+    showLedgerSheet<void>(
+      context,
+      (_) => const ReminderTemplateDialog(),
+      framed: true,
+    );
 
 class ReminderTemplateDialog extends StatefulWidget {
   const ReminderTemplateDialog({super.key});
@@ -36,10 +44,8 @@ class _ReminderTemplateDialogState extends State<ReminderTemplateDialog> {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(keyCredit, _creditController.text);
     if (mounted) {
+      showToast(context, 'Templates saved successfully');
       Navigator.pop(context);
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Templates saved successfully')),
-      );
     }
   }
 
@@ -57,148 +63,47 @@ class _ReminderTemplateDialogState extends State<ReminderTemplateDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
-    return Dialog(
-      backgroundColor: isDark ? const Color(0xFF1E293B) : Colors.white,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-      child: Container(
-        padding: const EdgeInsets.all(24),
-        constraints: const BoxConstraints(maxWidth: 400),
-        child: _isLoading
-            ? const Center(child: CircularProgressIndicator())
-            : SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          'Reminder Templates',
-                          style: TextStyle(
-                            fontSize: 20,
-                            fontWeight: FontWeight.bold,
-                            color: isDark
-                                ? Colors.white
-                                : const Color(0xFF111827),
-                          ),
-                        ),
-                        IconButton(
-                          icon: Icon(
-                            Icons.refresh,
-                            color: isDark ? Colors.white70 : Colors.black54,
-                          ),
-                          tooltip: 'Reset to Default',
-                          onPressed: _resetDefaults,
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 16),
-                    _buildSectionHeader('Payment Reminder Message', isDark),
-                    const SizedBox(height: 8),
-                    _buildTextField(_creditController, isDark),
-                    const SizedBox(height: 16),
-                    Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: isDark ? Colors.black26 : Colors.grey[100],
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Available Variables:',
-                            style: TextStyle(
-                              fontWeight: FontWeight.w600,
-                              fontSize: 12,
-                              color: isDark ? Colors.white70 : Colors.black87,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            '{name} - Customer Name\n{amount} - Balance Amount',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: isDark
-                                  ? Colors.grey[400]
-                                  : Colors.grey[600],
-                              height: 1.5,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 24),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.end,
-                      children: [
-                        TextButton(
-                          onPressed: () => Navigator.pop(context),
-                          child: Text(
-                            'Cancel',
-                            style: TextStyle(
-                              color: isDark
-                                  ? Colors.grey[400]
-                                  : Colors.grey[600],
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        ElevatedButton(
-                          onPressed: _saveTemplates,
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: const Color(0xFF4F46E5),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 20,
-                              vertical: 12,
-                            ),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                          ),
-                          child: const Text(
-                            'Save Changes',
-                            style: TextStyle(color: Colors.white),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
+    final c = LedgerColors.of(context);
+    return PopScaffold(
+      title: 'Reminder message',
+      about: 'Sent on WhatsApp and SMS',
+      footer: PopButton(
+        key: const ValueKey('template-save'),
+        label: 'Save',
+        onTap: _isLoading ? null : _saveTemplates,
       ),
-    );
-  }
-
-  Widget _buildSectionHeader(String title, bool isDark) {
-    return Text(
-      title,
-      style: TextStyle(
-        fontSize: 13,
-        fontWeight: FontWeight.w600,
-        color: isDark ? Colors.white70 : const Color(0xFF4B5563),
-      ),
-    );
-  }
-
-  Widget _buildTextField(TextEditingController controller, bool isDark) {
-    return TextField(
-      controller: controller,
-      maxLines: 6,
-      minLines: 3,
-      style: TextStyle(color: isDark ? Colors.white : Colors.black87),
-      decoration: InputDecoration(
-        filled: true,
-        fillColor: isDark ? const Color(0xFF334155) : const Color(0xFFF9FAFB),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide.none,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+          child: PopField(
+            controller: _creditController,
+            hint: 'Message',
+            lines: 4,
+            keyboard: TextInputType.multiline,
+          ),
         ),
-        contentPadding: const EdgeInsets.all(12),
-      ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
+          child: Text(
+            "{name} is the customer's name, {amount} is the balance.",
+            style: c.style(12, color: c.mute),
+          ),
+        ),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: _resetDefaults,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 10, 20, 4),
+              child: Text(
+                'Reset to default',
+                style: c.style(15, weight: FontWeight.w600, color: c.accent),
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
