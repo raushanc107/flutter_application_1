@@ -93,6 +93,7 @@ class _ReminderHostState extends State<ReminderHost> {
           customers: await _database.getAllCustomers(),
           transactions: await _database.getAllTransactions(),
           schedules: await _database.getAllRecurringTransactions(),
+          payments: await _database.getAllPayments(),
           now: DateTime.now(),
           hidden: _widgets.hidden,
           lang: _language.locale.languageCode,

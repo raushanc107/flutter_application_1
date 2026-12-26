@@ -57,7 +57,12 @@ class InterestService {
 
     final now = DateTime.now();
     final part = addAccrued
-        ? interestAccrual(current, await interestEntriesOf(current), now: now)
+        ? interestAccrual(
+            current,
+            await interestEntriesOf(current),
+            now: now,
+            payments: await _db.getPaymentsForCustomer(current.customerId),
+          )
         : null;
     if (part != null) {
       await _db.insertTransaction(
@@ -104,7 +109,8 @@ class InterestService {
         )
         .toList();
     final undo =
-        DateUtils.isSameDay(stoppedAt, now) && added.every((t) => !t.isPaid);
+        DateUtils.isSameDay(stoppedAt, now) &&
+        added.every((t) => !t.isPaid && t.partPaid == 0);
 
     if (undo) {
       for (final entry in added) {
@@ -149,10 +155,10 @@ class InterestService {
     var entries = await interestEntriesOf(current);
 
     if (remove) {
-      for (final entry in entries.where((t) => !t.isPaid)) {
+      for (final entry in entries.where((t) => !t.isPaid && t.partPaid == 0)) {
         await _db.deleteTransaction(entry);
       }
-      entries = entries.where((t) => t.isPaid).toList();
+      entries = entries.where((t) => t.isPaid || t.partPaid > 0).toList();
       if (entries.isEmpty) {
         await _db.updateTransaction(
           current.copyWith(
@@ -234,6 +240,7 @@ class InterestService {
     DateTime? nextDueDate = _getNextDueDate(lastCalculated, period);
     if (nextDueDate == null) return false;
 
+    final payments = await _db.getPaymentsForCustomer(parentTx.customerId);
     bool changesMade = false;
     DateTime newLastCalculated = lastCalculated;
     DateTime currentStart = lastCalculated;
@@ -245,7 +252,21 @@ class InterestService {
     // CATCH-UP LOGIC:
     while (nextDueDate != null &&
         (nextDueDate.isBefore(now) || nextDueDate.isAtSameMomentAs(now))) {
-      final interestAmount = (parentTx.amount * rate) / 100.0;
+      final interestAmount = interestBetween(
+        parentTx,
+        currentStart,
+        nextDueDate,
+        payments: payments,
+      );
+      // Nothing is charged once the principal is back. The date is left
+      // uncovered, so taking a repayment back brings the charge back.
+      if (interestAmount < 0.005) {
+        currentStart = nextDueDate;
+        final following = _getNextDueDate(currentStart, period);
+        if (following == null || !following.isAfter(currentStart)) break;
+        nextDueDate = following;
+        continue;
+      }
       final periodName = _getPeriodName(period);
 
       String periodDetail;
@@ -285,7 +306,7 @@ class InterestService {
       newLastCalculated = nextDueDate;
       changesMade = true;
 
-      nextDueDate = _getNextDueDate(newLastCalculated, period);
+      nextDueDate = _getNextDueDate(currentStart, period);
 
       // Safety break to prevent infinite loops if date calculation fails or stays same
       if (nextDueDate != null && !nextDueDate.isAfter(newLastCalculated)) {

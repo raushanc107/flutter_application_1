@@ -133,10 +133,14 @@ List<DueCharge> openCharges({
       DueCharge(
         customerId: t.customerId,
         name: name,
-        amount: t.amount,
+        amount: t.due,
         collect: t.type == 'GAVE',
         day: day(t.date),
-        principal: (t.isInterestEntry ?? false) ? byId[parent]?.amount : null,
+        principal: (t.isInterestEntry ?? false)
+            ? byId[parent] == null
+                  ? null
+                  : principalOn(byId[parent]!, DateTime.now())
+            : null,
         note: schedule?.note ?? '',
       ),
     );
@@ -166,6 +170,8 @@ List<DueCharge> openCharges({
     if (name == null || loan.isExcluded) continue;
     if (rate == null || rate <= 0 || period == null) continue;
     if (loan.interestStoppedAt != null) continue;
+    final principal = principalOn(loan, DateTime.now());
+    if (principal <= 0) continue;
     var covered = loan.date;
     for (final date in [
       loan.lastInterestCalculatedDate,
@@ -180,9 +186,9 @@ List<DueCharge> openCharges({
       (date) => DueCharge(
         customerId: loan.customerId,
         name: name,
-        amount: loan.amount * rate / 100,
+        amount: principal * rate / 100,
         collect: loan.type == 'GAVE',
-        principal: loan.amount,
+        principal: principal,
         day: date,
       ),
     );

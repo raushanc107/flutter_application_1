@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:drift/drift.dart';
 
 // Assuming Drift generation will create this file
@@ -43,6 +45,10 @@ class Transactions extends Table {
   /// Set when the user stops interest on a loan; null while it keeps accruing.
   DateTimeColumn get interestStoppedAt =>
       dateTime().nullable()(); // New column for version 8
+
+  /// Total of the part payments against this entry. For a loan this is the
+  /// principal paid back. Null when there are none.
+  RealColumn get paidAmount => real().nullable()(); // New column for version 10
 
   @override
   Set<Column> get primaryKey => {id};
@@ -92,14 +98,75 @@ class SavedCards extends Table {
   Set<Column> get primaryKey => {id};
 }
 
+/// Money received or paid against one entry.
+class Payments extends Table {
+  TextColumn get id => text()();
+
+  /// Shared by the parts of one receipt, when it is split over a loan and its
+  /// interest.
+  TextColumn get groupId => text()();
+  TextColumn get transactionId => text()();
+  TextColumn get customerId => text()();
+  RealColumn get amount => real()();
+
+  /// When the money changed hands, as the user says.
+  DateTimeColumn get paidAt => dateTime()();
+
+  /// When it was entered. Never edited.
+  DateTimeColumn get recordedAt => dateTime()();
+  TextColumn get note => text().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// One line of the history. Lines are only ever added.
+class AuditEvents extends Table {
+  TextColumn get id => text()();
+  TextColumn get customerId => text()();
+  TextColumn get entryId => text()();
+
+  /// The loan or recurring payment an entry belongs to, else the entry itself.
+  TextColumn get rootId => text()();
+  DateTimeColumn get at => dateTime()();
+  TextColumn get kind => text()();
+
+  /// JSON details, such as the old and new amount.
+  TextColumn get data => text()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// What is still owed on an entry.
+extension TransactionDue on Transaction {
+  double get partPaid => paidAmount ?? 0;
+
+  double get due {
+    if (isPaid) return 0;
+    final left = amount - partPaid;
+    return left > 0.004 ? left : 0;
+  }
+
+  /// Settled so far, whether by part payments or by marking it paid.
+  double get settled => amount - due;
+}
+
 @DriftDatabase(
-  tables: [Customers, Transactions, RecurringTransactions, SavedCards],
+  tables: [
+    Customers,
+    Transactions,
+    RecurringTransactions,
+    SavedCards,
+    Payments,
+    AuditEvents,
+  ],
 )
 class AppDatabase extends _$AppDatabase {
   AppDatabase(super.e);
 
   @override
-  int get schemaVersion => 9;
+  int get schemaVersion => 10;
 
   @override
   MigrationStrategy get migration {
@@ -180,6 +247,16 @@ class AppDatabase extends _$AppDatabase {
             );
           }
         }
+        if (from < 10) {
+          final columns = await customSelect(
+            'PRAGMA table_info(transactions)',
+          ).get();
+          if (!columns.any((c) => c.read<String>('name') == 'paid_amount')) {
+            await m.addColumn(transactions, transactions.paidAmount);
+          }
+          await m.createTable(payments);
+          await m.createTable(auditEvents);
+        }
       },
     );
   }
@@ -192,6 +269,12 @@ class AppDatabase extends _$AppDatabase {
   Future updateCustomer(Customer customer) =>
       update(customers).replace(customer);
   Future<void> deleteCustomer(Customer customer) async {
+    await (delete(
+      payments,
+    )..where((p) => p.customerId.equals(customer.id))).go();
+    await (delete(
+      auditEvents,
+    )..where((e) => e.customerId.equals(customer.id))).go();
     await (delete(
       transactions,
     )..where((t) => t.customerId.equals(customer.id))).go();
@@ -206,6 +289,8 @@ class AppDatabase extends _$AppDatabase {
   }
 
   Future<void> deleteAllData() async {
+    await delete(payments).go();
+    await delete(auditEvents).go();
     await delete(recurringTransactions).go();
     await delete(transactions).go();
     await delete(customers).go();
@@ -308,21 +393,133 @@ class AppDatabase extends _$AppDatabase {
         .watch();
   }
 
-  Future<int> insertTransaction(TransactionsCompanion transaction) =>
-      into(transactions).insert(transaction);
+  // ---- History ----
 
-  Future updateTransaction(Transaction transaction) =>
-      update(transactions).replace(transaction);
+  int _eventSeq = 0;
 
-  Future<void> deleteTransaction(Transaction transaction) =>
-      delete(transactions).delete(transaction);
+  Future<void> _log(
+    Transaction tx,
+    String kind, [
+    Map<String, Object?> data = const {},
+  ]) {
+    final now = DateTime.now();
+    return into(auditEvents).insert(
+      AuditEventsCompanion.insert(
+        id: '${now.microsecondsSinceEpoch}-${_eventSeq++}',
+        customerId: tx.customerId,
+        entryId: tx.id,
+        rootId: tx.parentTransactionId ?? tx.id,
+        at: now,
+        kind: kind,
+        data: jsonEncode({
+          'note': tx.notes ?? '',
+          'amount': tx.amount,
+          'type': tx.type,
+          ...data,
+        }),
+      ),
+    );
+  }
 
-  Future<double> deleteTransactionWithChildren(Transaction transaction) async {
-    return this.transaction(() async {
+  /// Newest first. The row id keeps lines of the same second in order.
+  Stream<List<AuditEvent>> watchHistory(String customerId) =>
+      (select(auditEvents)
+            ..where((e) => e.customerId.equals(customerId))
+            ..orderBy([
+              (e) => OrderingTerm.desc(e.at),
+              (e) => OrderingTerm.desc(e.rowId),
+            ]))
+          .watch();
+
+  Future<List<AuditEvent>> getAllAuditEvents() =>
+      (select(auditEvents)..orderBy([(e) => OrderingTerm.asc(e.rowId)])).get();
+
+  // ---- Entries ----
+
+  /// [history] is off when restoring a backup, which brings its own.
+  Future<int> insertTransaction(
+    TransactionsCompanion entry, {
+    bool history = true,
+  }) => transaction(() async {
+    final row = await into(transactions).insert(entry);
+    if (history) {
+      final saved = await getTransactionById(entry.id.value);
+      if (saved != null) {
+        final byApp = saved.parentTransactionId != null;
+        await _log(saved, byApp ? 'charged' : 'added');
+      }
+    }
+    return row;
+  });
+
+  /// Records that the interest of [waived] was let go. The entry, for nothing,
+  /// keeps those days from being charged later.
+  Future<void> insertWaivedCharge(TransactionsCompanion entry, double waived) =>
+      transaction(() async {
+        await insertTransaction(entry, history: false);
+        final saved = await getTransactionById(entry.id.value);
+        if (saved != null) await _log(saved, 'waived', {'paid': waived});
+      });
+
+  /// Saves an edited entry. The part paid total is kept as stored, since only
+  /// payments change it.
+  Future<void> updateTransaction(Transaction entry) => transaction(() async {
+    final old = await getTransactionById(entry.id);
+    if (old == null) return;
+    var next = entry.copyWith(paidAmount: Value(old.paidAmount));
+    // A new amount can leave something owing again, or nothing.
+    if (old.paidAmount != null && old.amount != next.amount) {
+      next = next.copyWith(isPaid: old.paidAmount! >= next.amount - 0.005);
+    }
+    await update(transactions).replace(next);
+
+    if (old.amount != next.amount) {
+      await _log(next, 'amount', {'from': old.amount, 'to': next.amount});
+    }
+    if ((old.notes ?? '') != (next.notes ?? '')) {
+      await _log(next, 'note', {'from': old.notes, 'to': next.notes});
+    }
+    if (old.date != next.date) {
+      await _log(next, 'date', {
+        'from': old.date.toIso8601String(),
+        'to': next.date.toIso8601String(),
+      });
+    }
+    if (old.interestRate != next.interestRate ||
+        old.interestPeriod != next.interestPeriod) {
+      await _log(next, 'rate', {
+        'from': old.interestRate,
+        'to': next.interestRate,
+      });
+    }
+    if (old.interestStoppedAt == null && next.interestStoppedAt != null) {
+      await _log(next, 'stopped');
+    }
+    if (old.interestStoppedAt != null && next.interestStoppedAt == null) {
+      await _log(next, 'resumed');
+    }
+    if (old.isExcluded != next.isExcluded) {
+      await _log(next, next.isExcluded ? 'excluded' : 'included');
+    }
+    if (old.isPaid != next.isPaid) {
+      await _log(next, next.isPaid ? 'paid' : 'unpaid');
+    }
+  });
+
+  Future<void> deleteTransaction(Transaction entry) => transaction(() async {
+    await _log(entry, 'deleted');
+    await (delete(
+      payments,
+    )..where((p) => p.transactionId.equals(entry.id))).go();
+    await delete(transactions).delete(entry);
+  });
+
+  Future<double> deleteTransactionWithChildren(Transaction entry) async {
+    return transaction(() async {
       // 1. Find all interest entries for this parent
       final children = await (select(
         transactions,
-      )..where((t) => t.parentTransactionId.equals(transaction.id))).get();
+      )..where((t) => t.parentTransactionId.equals(entry.id))).get();
 
       double totalImpact = 0;
 
@@ -330,14 +527,14 @@ class AppDatabase extends _$AppDatabase {
       for (final child in children) {
         // Impact follows the parent's type (GAVE adds to balance, GOT subtracts)
         // So reverse impact: GAVE -> -amount, GOT -> +amount
-        totalImpact += (child.type == 'GAVE' ? -child.amount : child.amount);
-        await delete(transactions).delete(child);
+        totalImpact += (child.type == 'GAVE' ? -child.due : child.due);
+        await deleteTransaction(child);
       }
 
       // 3. Check if this is a recurring parent and delete the config if so
       final recurringConfig =
           await (select(recurringTransactions)
-                ..where((t) => t.linkedTransactionId.equals(transaction.id)))
+                ..where((t) => t.linkedTransactionId.equals(entry.id)))
               .getSingleOrNull();
 
       if (recurringConfig != null) {
@@ -345,14 +542,128 @@ class AppDatabase extends _$AppDatabase {
       }
 
       // 4. Delete parent and track its impact
-      totalImpact += (transaction.type == 'GAVE'
-          ? -transaction.amount
-          : transaction.amount);
-      await delete(transactions).delete(transaction);
+      totalImpact += (entry.type == 'GAVE' ? -entry.due : entry.due);
+      await deleteTransaction(entry);
 
       return totalImpact;
     });
   }
+
+  // ---- Payments ----
+
+  Future<List<Payment>> getAllPayments() =>
+      (select(payments)..orderBy([(p) => OrderingTerm.asc(p.paidAt)])).get();
+
+  Future<List<Payment>> getPaymentsForCustomer(String customerId) =>
+      (select(payments)
+            ..where((p) => p.customerId.equals(customerId))
+            ..orderBy([(p) => OrderingTerm.asc(p.paidAt)]))
+          .get();
+
+  Stream<List<Payment>> watchPaymentsForCustomer(String customerId) =>
+      (select(payments)
+            ..where((p) => p.customerId.equals(customerId))
+            ..orderBy([(p) => OrderingTerm.asc(p.paidAt)]))
+          .watch();
+
+  /// Records [amount] against the entry [transactionId] and marks it paid once
+  /// nothing is left. Call inside a transaction.
+  Future<void> addPayment({
+    required String id,
+    required String groupId,
+    required String transactionId,
+    required double amount,
+    required DateTime paidAt,
+    String? note,
+  }) => transaction(() async {
+    final entry = await getTransactionById(transactionId);
+    if (entry == null) return;
+    if (amount <= 0 || amount > entry.due + 0.005) {
+      throw ArgumentError('Payment of $amount is more than ${entry.due}');
+    }
+    await into(payments).insert(
+      PaymentsCompanion.insert(
+        id: id,
+        groupId: groupId,
+        transactionId: entry.id,
+        customerId: entry.customerId,
+        amount: amount,
+        paidAt: paidAt,
+        recordedAt: DateTime.now(),
+        note: Value(note),
+      ),
+    );
+    final total = _cents(entry.partPaid + amount);
+    final full = total >= entry.amount - 0.005;
+    await (update(transactions)..where((t) => t.id.equals(entry.id))).write(
+      TransactionsCompanion(paidAmount: Value(total), isPaid: Value(full)),
+    );
+    await _log(entry, 'payment', {
+      'paid': amount,
+      'left': _cents(entry.amount - total),
+      'paidAt': paidAt.toIso8601String(),
+    });
+  });
+
+  /// Takes back payments: a whole receipt by [groupId], or everything against
+  /// one entry by [transactionId].
+  Future<void> removePayments({String? groupId, String? transactionId}) =>
+      transaction(() async {
+        assert(groupId != null || transactionId != null);
+        final rows =
+            await (select(payments)..where(
+                  (p) => groupId != null
+                      ? p.groupId.equals(groupId)
+                      : p.transactionId.equals(transactionId!),
+                ))
+                .get();
+        for (final payment in rows) {
+          await (delete(payments)..where((p) => p.id.equals(payment.id))).go();
+          final entry = await getTransactionById(payment.transactionId);
+          if (entry == null) continue;
+          final total = _cents(entry.partPaid - payment.amount);
+          await (update(
+            transactions,
+          )..where((t) => t.id.equals(entry.id))).write(
+            TransactionsCompanion(
+              paidAmount: Value(total > 0.004 ? total : null),
+              isPaid: const Value(false),
+            ),
+          );
+          await _log(entry, 'payment_removed', {
+            'paid': payment.amount,
+            'paidAt': payment.paidAt.toIso8601String(),
+          });
+        }
+      });
+
+  /// Changes a charge that was worked out before a late payment was entered.
+  Future<void> correctCharge(Transaction entry, double amount) =>
+      transaction(() async {
+        await (update(transactions)..where((t) => t.id.equals(entry.id))).write(
+          TransactionsCompanion(amount: Value(amount)),
+        );
+        await _log(entry, 'recalculated', {'from': entry.amount, 'to': amount});
+      });
+
+  /// Sets an entry's paid total from its payments, after a restore.
+  Future<void> syncPaidAmount(String transactionId) async {
+    final entry = await getTransactionById(transactionId);
+    if (entry == null) return;
+    final rows = await (select(
+      payments,
+    )..where((p) => p.transactionId.equals(transactionId))).get();
+    if (rows.isEmpty) return;
+    final total = _cents(rows.fold(0.0, (sum, p) => sum + p.amount));
+    await (update(transactions)..where((t) => t.id.equals(entry.id))).write(
+      TransactionsCompanion(
+        paidAmount: Value(total),
+        isPaid: Value(total >= entry.amount - 0.005),
+      ),
+    );
+  }
+
+  double _cents(double value) => (value * 100).round() / 100;
 
   Future<Transaction?> getTransactionById(String id) {
     return (select(
@@ -369,14 +680,14 @@ class AppDatabase extends _$AppDatabase {
 
       double balance = 0;
       for (final tx in customerTransactions) {
-        if (tx.isPaid || tx.isExcluded) continue;
+        if (tx.isExcluded) continue;
 
         // GAVE: You gave money (Credit) -> Positive
         // GOT: You got money (Payment) -> Negative (reduces credit)
         if (tx.type == 'GAVE') {
-          balance += tx.amount;
+          balance += tx.due;
         } else {
-          balance -= tx.amount;
+          balance -= tx.due;
         }
       }
 
@@ -432,10 +743,10 @@ class AppDatabase extends _$AppDatabase {
 
     for (final tx in includedTransactions) {
       if (tx.type == 'GAVE') {
-        totalGiven += tx.amount;
+        totalGiven += tx.due;
         gaveCount++;
       } else {
-        totalReceived += tx.amount;
+        totalReceived += tx.due;
         gotCount++;
       }
     }
@@ -489,10 +800,9 @@ class AppDatabase extends _$AppDatabase {
         dailyData[date] = {'given': 0.0, 'received': 0.0};
       }
       if (tx.type == 'GAVE') {
-        dailyData[date]!['given'] = dailyData[date]!['given']! + tx.amount;
+        dailyData[date]!['given'] = dailyData[date]!['given']! + tx.due;
       } else {
-        dailyData[date]!['received'] =
-            dailyData[date]!['received']! + tx.amount;
+        dailyData[date]!['received'] = dailyData[date]!['received']! + tx.due;
       }
     }
 
@@ -584,8 +894,27 @@ class AppDatabase extends _$AppDatabase {
     RecurringTransactionsCompanion entry,
   ) => into(recurringTransactions).insert(entry);
 
-  Future updateRecurringTransaction(RecurringTransaction entry) =>
-      update(recurringTransactions).replace(entry);
+  Future<void> updateRecurringTransaction(RecurringTransaction entry) =>
+      transaction(() async {
+        final old = await (select(
+          recurringTransactions,
+        )..where((r) => r.id.equals(entry.id))).getSingleOrNull();
+        await update(recurringTransactions).replace(entry);
+        final id = entry.linkedTransactionId;
+        final parent = id == null ? null : await getTransactionById(id);
+        if (old == null || parent == null) return;
+        final about = {'note': entry.note, 'amount': entry.amount};
+        if (old.isActive != entry.isActive) {
+          await _log(parent, entry.isActive ? 'resumed' : 'stopped', about);
+        }
+        if (old.amount != entry.amount) {
+          await _log(parent, 'amount', {
+            ...about,
+            'from': old.amount,
+            'to': entry.amount,
+          });
+        }
+      });
 
   Future<void> deleteRecurringTransaction(RecurringTransaction entry) =>
       delete(recurringTransactions).delete(entry);

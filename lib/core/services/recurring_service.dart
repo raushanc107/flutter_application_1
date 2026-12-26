@@ -126,7 +126,7 @@ class RecurringService {
     final undo =
         stoppedAt != null &&
         sameDay(stoppedAt, now) &&
-        added.every((t) => !t.isPaid);
+        added.every((t) => !t.isPaid && t.partPaid == 0);
 
     if (undo) {
       for (final entry in added) {

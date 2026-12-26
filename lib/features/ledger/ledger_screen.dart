@@ -9,6 +9,10 @@ import '../../core/providers/language_provider.dart';
 
 import '../../core/localization/translations.dart';
 import '../../core/services/communication_service.dart';
+import '../../core/services/due_charges.dart';
+import '../../core/services/payment_service.dart';
+import 'history_view.dart';
+import 'payment_sheet.dart';
 import '../../core/services/recurring_service.dart';
 import '../../core/services/accrual.dart';
 import '../../core/services/interest_service.dart';
@@ -22,6 +26,9 @@ import 'ledger_model.dart';
 import 'ledger_sheets.dart';
 import 'ledger_view.dart';
 import 'package:printing/printing.dart';
+
+typedef _LedgerBuilder =
+    Widget Function(BuildContext, LedgerData?, List<AuditEvent>);
 
 class LedgerScreen extends StatefulWidget {
   final Customer customer;
@@ -46,7 +53,7 @@ class _LedgerScreenState extends State<LedgerScreen> {
   }
 
   /// Follows the customer's entries and recurring schedules.
-  Widget _live(Widget Function(BuildContext, LedgerData?) builder) {
+  Widget _live(_LedgerBuilder builder) {
     final database = Provider.of<AppDatabase>(context, listen: false);
     return _LedgerStreams(
       database: database,
@@ -67,7 +74,7 @@ class _LedgerScreenState extends State<LedgerScreen> {
     }
 
     final database = Provider.of<AppDatabase>(context, listen: false);
-    return _live((context, data) {
+    return _live((context, data, history) {
       if (data == null) {
         return Scaffold(
           backgroundColor: LedgerColors.of(context).bg,
@@ -82,6 +89,7 @@ class _LedgerScreenState extends State<LedgerScreen> {
         onBack: () => Navigator.maybePop(context),
         onRemind: data.total >= 0.01 ? () => _showReminderSheet(t, data) : null,
         onExport: () => _showExportSheet(database),
+        onHistory: history.isEmpty ? null : () => _showHistory(t, history),
         onSummary: () => _showDetails(t, null),
         onFilter: () => _showFilterSheet(t),
         onGave: () => _showAddTransactionDialog(this.context, database, 'GAVE'),
@@ -138,7 +146,7 @@ class _LedgerScreenState extends State<LedgerScreen> {
     showLedgerSheet(
       context,
       (sheet) => StatefulBuilder(
-        builder: (context, setSheet) => _live((context, data) {
+        builder: (context, setSheet) => _live((context, data, history) {
           if (data == null) return const SizedBox(height: 120);
           final selected = shown;
           if (selected == null) {
@@ -172,6 +180,15 @@ class _LedgerScreenState extends State<LedgerScreen> {
             return EntrySheet(
               row: row,
               t: t,
+              payments: data.paymentsOn(tx.id),
+              history: [
+                for (final e in history)
+                  if (e.rootId == tx.id) e,
+              ],
+              onPartPay: tx.due > 0 && !tx.isExcluded
+                  ? () => _showPaymentSheet(t, database, tx)
+                  : null,
+              onRemovePayment: (p) => _confirmRemovePayment(database, p),
               onTogglePaid: () => _setPaid(database, tx, !tx.isPaid),
               onEdit: edit,
               onDelete: delete,
@@ -188,6 +205,19 @@ class _LedgerScreenState extends State<LedgerScreen> {
           return ItemSheet(
             item: item,
             t: t,
+            history: [
+              for (final e in history)
+                if (e.rootId == tx.id) e,
+            ],
+            onPartPay: (record) => _showPaymentSheet(t, database, record),
+            onReceive:
+                !item.isRecurring &&
+                    isLoanEntry(tx) &&
+                    !tx.isExcluded &&
+                    (tx.due > 0 || item.pending > 0)
+                ? () => _showPaymentSheet(t, database, tx)
+                : null,
+            onRemovePayment: (p) => _confirmRemovePayment(database, p),
             onMarkPaid: (record) => _setPaid(database, record, true),
             onRecordLongPress: (record) =>
                 _showTransactionOptions(this.context, database, record),
@@ -205,8 +235,73 @@ class _LedgerScreenState extends State<LedgerScreen> {
     Transaction record,
     bool paid,
   ) async {
-    await database.updateTransaction(record.copyWith(isPaid: paid));
+    await PaymentService(database).setPaid(record, paid);
     await _recalculateBalance(database);
+  }
+
+  Future<void> _showPaymentSheet(
+    Translate t,
+    AppDatabase database,
+    Transaction entry,
+  ) async {
+    // So that interest due by now is there to be paid.
+    await addDueCharges(database);
+    final current = await database.getTransactionById(entry.id);
+    final entries = await database.getTransactionsForCustomer(
+      _currentCustomer.id,
+    );
+    final payments = await database.getPaymentsForCustomer(_currentCustomer.id);
+    if (current == null || !mounted) return;
+    await showLedgerSheet<void>(
+      context,
+      (_) => PaymentSheet(
+        entry: current,
+        entries: entries,
+        payments: payments,
+        t: t,
+        onSave: (draft) async {
+          await PaymentService(database).record(
+            entryId: current.id,
+            amount: draft.amount,
+            paidAt: draft.paidAt,
+            interestFirst: draft.interestFirst,
+            waive: draft.waive,
+            note: draft.note,
+          );
+          await _recalculateBalance(database);
+          if (mounted) showToast(context, _text('pp_saved'));
+        },
+      ),
+      framed: true,
+    );
+  }
+
+  Future<void> _confirmRemovePayment(
+    AppDatabase database,
+    Payment payment,
+  ) async {
+    final remove = await askSheet<bool>(
+      context,
+      title: _text('pp_remove_title'),
+      text: _text('pp_remove_text'),
+      choices: [
+        (value: true, label: _text('p_delete'), style: AskStyle.danger),
+        (value: null, label: _text('p_cancel'), style: AskStyle.plain),
+      ],
+    );
+    if (remove != true || !mounted) return;
+    await PaymentService(database).remove(payment.groupId);
+    await _recalculateBalance(database);
+  }
+
+  void _showHistory(Translate t, List<AuditEvent> history) {
+    showLedgerSheet<void>(
+      context,
+      (_) => _live(
+        (context, data, events) =>
+            HistorySheet(events: events, name: _currentCustomer.name, t: t),
+      ),
+    );
   }
 
   Future<void> _handleReminder(
@@ -314,6 +409,7 @@ class _LedgerScreenState extends State<LedgerScreen> {
         customer: _currentCustomer,
         transactions: transactions,
         recurringRules: recurringRules,
+        payments: await database.getPaymentsForCustomer(_currentCustomer.id),
         config: config,
       );
 
@@ -386,6 +482,13 @@ class _LedgerScreenState extends State<LedgerScreen> {
           '${_text(tx.type == 'GAVE' ? 'l_you_gave' : 'l_you_got')} '
           '${_rupees(amount)}',
       choices: [
+        if (!tx.isRecurringParent && !tx.isExcluded && (isLoan || tx.due > 0))
+          choice(
+            'part',
+            PopIcons.check,
+            _text(isLoan ? 'pp_receive' : 'pp_part'),
+            () => _showPaymentSheet(_translate, database, tx),
+          ),
         if (isLoan || schedule != null)
           choice(
             'stop',
@@ -416,10 +519,7 @@ class _LedgerScreenState extends State<LedgerScreen> {
             'paid',
             PopIcons.check,
             _text(tx.isPaid ? 'l_mark_unpaid' : 'l_mark_paid'),
-            () async {
-              await database.updateTransaction(tx.copyWith(isPaid: !tx.isPaid));
-              await _recalculateBalance(database);
-            },
+            () => _setPaid(database, tx, !tx.isPaid),
           ),
         if (!tx.isRecurringParent)
           choice(
@@ -442,6 +542,14 @@ class _LedgerScreenState extends State<LedgerScreen> {
         ),
       ],
     );
+  }
+
+  String _translate(String key, [Map<String, String> values = const {}]) {
+    var text = _text(key);
+    for (final entry in values.entries) {
+      text = text.replaceAll('{${entry.key}}', entry.value);
+    }
+    return text;
   }
 
   String _text(String key) => AppTranslations.get(
@@ -504,7 +612,11 @@ class _LedgerScreenState extends State<LedgerScreen> {
     if (loan.interestStoppedAt != null) {
       await service.resumeInterest(loan);
     } else {
-      final part = interestAccrual(loan, await service.interestEntriesOf(loan));
+      final part = interestAccrual(
+        loan,
+        await service.interestEntriesOf(loan),
+        payments: await database.getPaymentsForCustomer(loan.customerId),
+      );
       if (!mounted) return;
       final add = await _askStop('stop_interest', 'p_stop_interest_text', part);
       if (add == null) return;
@@ -606,6 +718,20 @@ class _LedgerScreenState extends State<LedgerScreen> {
           final recurringFrequency = draft.frequency;
           final isExcluded = draft.excluded;
 
+          // What has been paid cannot exceed what the entry is for.
+          if (existingTransaction != null &&
+              !existingTransaction.isRecurringParent &&
+              amount < existingTransaction.partPaid - 0.005) {
+            showToast(
+              this.context,
+              _translate('pp_below_paid', {
+                'amount': _rupees(existingTransaction.partPaid),
+              }),
+              ToastKind.error,
+            );
+            return false;
+          }
+
           if (existingTransaction != null) {
             // Check if this is a recurring parent transaction
             if (existingTransaction.isRecurringParent) {
@@ -656,6 +782,9 @@ class _LedgerScreenState extends State<LedgerScreen> {
                 final part = interestAccrual(
                   existingTransaction,
                   await service.interestEntriesOf(existingTransaction),
+                  payments: await database.getPaymentsForCustomer(
+                    existingTransaction.customerId,
+                  ),
                 );
                 if (!remove && part != null) {
                   final add = await _askStop(
@@ -774,12 +903,12 @@ class _LedgerScreenState extends State<LedgerScreen> {
     );
     double newBalance = 0;
     for (final tx in transactions) {
-      if (tx.isPaid || tx.isExcluded) continue;
+      if (tx.isExcluded) continue;
 
       if (tx.type == 'GAVE') {
-        newBalance += tx.amount;
+        newBalance += tx.due;
       } else {
-        newBalance -= tx.amount;
+        newBalance -= tx.due;
       }
     }
 
@@ -803,7 +932,7 @@ class _LedgerScreenState extends State<LedgerScreen> {
 class _LedgerStreams extends StatefulWidget {
   final AppDatabase database;
   final String customerId;
-  final Widget Function(BuildContext, LedgerData?) builder;
+  final _LedgerBuilder builder;
 
   const _LedgerStreams({
     required this.database,
@@ -822,6 +951,11 @@ class _LedgerStreamsState extends State<_LedgerStreams> {
       (widget.database.select(
         widget.database.recurringTransactions,
       )..where((r) => r.customerId.equals(widget.customerId))).watch();
+  late final Stream<List<Payment>> _payments = widget.database
+      .watchPaymentsForCustomer(widget.customerId);
+  late final Stream<List<AuditEvent>> _history = widget.database.watchHistory(
+    widget.customerId,
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -839,11 +973,22 @@ class _LedgerStreamsState extends State<_LedgerStreams> {
         }
         return StreamBuilder<List<RecurringTransaction>>(
           stream: _schedules,
-          builder: (context, schedules) => widget.builder(
-            context,
-            transactions.hasData && schedules.hasData
-                ? LedgerData.build(transactions.data!, schedules.data!)
-                : null,
+          builder: (context, schedules) => StreamBuilder<List<Payment>>(
+            stream: _payments,
+            builder: (context, payments) => StreamBuilder<List<AuditEvent>>(
+              stream: _history,
+              builder: (context, history) => widget.builder(
+                context,
+                transactions.hasData && schedules.hasData && payments.hasData
+                    ? LedgerData.build(
+                        transactions.data!,
+                        schedules.data!,
+                        payments.data!,
+                      )
+                    : null,
+                history.data ?? const [],
+              ),
+            ),
           ),
         );
       },

@@ -5,8 +5,9 @@ import 'package:intl/intl.dart';
 
 import '../../core/database/database.dart';
 
+import '../../core/ui/popups.dart';
+import 'history_view.dart';
 import 'ledger_model.dart';
-import 'ledger_style.dart';
 import 'ledger_view.dart';
 
 /// Slides a panel up over a dimmed page, as in the design. A [framed] child
@@ -384,6 +385,18 @@ class ItemSheet extends StatelessWidget {
   final void Function(Transaction record) onMarkPaid;
   final void Function(Transaction record) onRecordLongPress;
 
+  /// A part payment on one charge.
+  final void Function(Transaction record)? onPartPay;
+
+  /// A payment towards the loan itself. Null when nothing is owed.
+  final VoidCallback? onReceive;
+
+  /// Takes back one receipt.
+  final void Function(Payment payment)? onRemovePayment;
+
+  /// This loan's or recurring payment's history, newest first.
+  final List<AuditEvent> history;
+
   /// Null when there is nothing to stop or resume.
   final VoidCallback? onStop;
   final VoidCallback onEdit;
@@ -395,6 +408,10 @@ class ItemSheet extends StatelessWidget {
     required this.t,
     required this.onMarkPaid,
     required this.onRecordLongPress,
+    this.onPartPay,
+    this.onReceive,
+    this.onRemovePayment,
+    this.history = const [],
     required this.onStop,
     required this.onEdit,
     required this.onDelete,
@@ -415,8 +432,12 @@ class ItemSheet extends StatelessWidget {
       children: [
         SheetTitle(itemTitle(item, t), itemAbout(item, t)),
         SheetAmount(item.amount, item.type, t),
+        if (!item.isRecurring && item.parent.partPaid > 0) ...[
+          SheetValue(t('pp_principal_left'), rupees(item.parent.due)),
+          SheetValue(t('pp_principal_paid'), rupees(item.parent.partPaid)),
+        ],
         if (upcoming == null)
-          SheetValue(t('l_status'), t('l_stopped'))
+          SheetValue(t('l_status'), t(item.repaid ? 'pp_repaid' : 'l_stopped'))
         else
           _upcoming(c, upcoming),
         if (pending.isNotEmpty) ...[
@@ -430,12 +451,40 @@ class ItemSheet extends StatelessWidget {
           LedgerHeading(t('l_paid_heading', {'amount': rupees(item.paid)})),
           for (final (i, record) in settled.indexed) _record(c, record, i > 0),
         ],
+        if (item.payments.any((p) => p.transactionId == item.parent.id)) ...[
+          LedgerHeading(t('pp_payments')),
+          for (final (i, payment)
+              in item.payments
+                  .where((p) => p.transactionId == item.parent.id)
+                  .indexed)
+            PaymentLine(
+              payment,
+              t,
+              divider: i > 0,
+              onTap: onRemovePayment == null
+                  ? null
+                  : () => onRemovePayment!(payment),
+            ),
+        ],
+        if (onReceive != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+            child: PopButton(
+              key: const ValueKey('sheet-receive'),
+              label: t('pp_receive'),
+              onTap: onReceive,
+            ),
+          ),
         SheetActions([
           if (onStop != null)
             (key: 'stop', label: t(stopLabel), onTap: onStop!),
           (key: 'edit', label: t('l_edit'), onTap: onEdit),
           (key: 'delete', label: t('l_delete'), onTap: onDelete),
         ]),
+        if (history.isNotEmpty) ...[
+          LedgerHeading(t('au_of_this')),
+          for (final event in history) HistoryLine(event, t),
+        ],
       ],
     );
   }
@@ -517,6 +566,14 @@ class ItemSheet extends StatelessWidget {
                 : t('l_due_on', {'date': date}),
             style: c.style(12, color: c.mute),
           ),
+          if (record.partPaid > 0 && !done)
+            Text(
+              t('pp_paid_left', {
+                'paid': rupees(record.partPaid),
+                'left': rupees(record.due),
+              }),
+              style: c.style(12, color: c.warn),
+            ),
         ],
       ),
       end: Column(
@@ -535,11 +592,32 @@ class ItemSheet extends StatelessWidget {
             ),
           ),
           if (!done)
-            GestureDetector(
-              key: ValueKey('mark-paid-${record.id}'),
-              behavior: HitTestBehavior.opaque,
-              onTap: () => onMarkPaid(record),
-              child: Text(t('l_mark_paid'), style: c.style(11, color: c.mute)),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (onPartPay != null)
+                  GestureDetector(
+                    key: ValueKey('part-pay-${record.id}'),
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => onPartPay!(record),
+                    child: Padding(
+                      padding: const EdgeInsets.only(right: 12),
+                      child: Text(
+                        t('pp_part_short'),
+                        style: c.style(11, color: c.accent),
+                      ),
+                    ),
+                  ),
+                GestureDetector(
+                  key: ValueKey('mark-paid-${record.id}'),
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => onMarkPaid(record),
+                  child: Text(
+                    t('l_mark_paid'),
+                    style: c.style(11, color: c.mute),
+                  ),
+                ),
+              ],
             ),
         ],
       ),
@@ -555,6 +633,14 @@ class EntrySheet extends StatelessWidget {
   final VoidCallback onEdit;
   final VoidCallback onDelete;
 
+  /// Null when nothing is owed.
+  final VoidCallback? onPartPay;
+  final void Function(Payment payment)? onRemovePayment;
+  final List<Payment> payments;
+
+  /// Newest first.
+  final List<AuditEvent> history;
+
   const EntrySheet({
     super.key,
     required this.row,
@@ -562,6 +648,10 @@ class EntrySheet extends StatelessWidget {
     required this.onTogglePaid,
     required this.onEdit,
     required this.onDelete,
+    this.onPartPay,
+    this.onRemovePayment,
+    this.payments = const [],
+    this.history = const [],
   });
 
   @override
@@ -576,10 +666,23 @@ class EntrySheet extends StatelessWidget {
           DateFormat('dd MMM yyyy, h:mm a').format(tx.date),
         ),
         SheetAmount(tx.amount, tx.type, t),
+        if (payments.isNotEmpty) ...[
+          SheetValue(t('pp_paid'), rupees(tx.settled)),
+          SheetValue(t('pp_left'), rupees(tx.due)),
+        ],
         SheetValue(
           t('balance_after'),
           '${row.balance <= -0.01 ? '−' : ''}${rupees(row.balance.abs())}',
         ),
+        if (onPartPay != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+            child: PopButton(
+              key: const ValueKey('sheet-part'),
+              label: t('pp_part'),
+              onTap: onPartPay,
+            ),
+          ),
         SheetActions([
           (
             key: 'paid',
@@ -589,7 +692,78 @@ class EntrySheet extends StatelessWidget {
           (key: 'edit', label: t('l_edit'), onTap: onEdit),
           (key: 'delete', label: t('l_delete'), onTap: onDelete),
         ]),
+        if (payments.isNotEmpty) ...[
+          LedgerHeading(t('pp_payments')),
+          for (final (i, payment) in payments.indexed)
+            PaymentLine(
+              payment,
+              t,
+              divider: i > 0,
+              onTap: onRemovePayment == null
+                  ? null
+                  : () => onRemovePayment!(payment),
+            ),
+        ],
+        if (history.isNotEmpty) ...[
+          LedgerHeading(t('au_of_this')),
+          for (final event in history) HistoryLine(event, t),
+        ],
       ],
+    );
+  }
+}
+
+/// One receipt: when it was paid and when it was entered.
+class PaymentLine extends StatelessWidget {
+  final Payment payment;
+  final Translate t;
+  final bool divider;
+  final VoidCallback? onTap;
+
+  const PaymentLine(
+    this.payment,
+    this.t, {
+    super.key,
+    this.divider = false,
+    this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final c = LedgerColors.of(context);
+    final format = DateFormat('d MMM yyyy, h:mm a');
+    return LedgerLine(
+      key: ValueKey('payment-${payment.id}'),
+      divider: divider,
+      onTap: onTap,
+      middle: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            payment.note ?? t('pp_payment'),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: c.style(15, weight: FontWeight.w500),
+          ),
+          Text(
+            t('au_paid_on', {'date': format.format(payment.paidAt)}),
+            style: c.style(12, color: c.mute),
+          ),
+          Text(
+            t('pp_recorded', {'date': format.format(payment.recordedAt)}),
+            style: c.style(12, color: c.mute),
+          ),
+        ],
+      ),
+      end: Text(
+        rupees(payment.amount),
+        style: c.style(
+          15,
+          weight: FontWeight.w600,
+          color: c.get,
+          figures: true,
+        ),
+      ),
     );
   }
 }

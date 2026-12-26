@@ -12,10 +12,14 @@ class LedgerItem {
   /// Interest or recurring charges, newest first.
   final List<Transaction> records;
 
+  /// Money paid against the loan's principal or one of its charges.
+  final List<Payment> payments;
+
   LedgerItem({
     required this.parent,
     required this.schedule,
     required this.records,
+    this.payments = const [],
   });
 
   bool get isRecurring => parent.isRecurringParent;
@@ -27,6 +31,10 @@ class LedgerItem {
 
   String get period =>
       (isRecurring ? schedule?.frequency : parent.interestPeriod) ?? 'MONTHLY';
+
+  /// A loan whose principal has all come back.
+  bool get repaid =>
+      !isRecurring && parent.partPaid > 0 && parent.partPaid >= parent.amount;
 
   bool get stopped => isRecurring
       ? schedule == null || !schedule!.isActive
@@ -41,15 +49,16 @@ class LedgerItem {
   List<Transaction> get excludedRecords =>
       records.where((t) => t.isExcluded).toList();
 
-  double get pending => _sum(pendingRecords);
+  double get pending => pendingRecords.fold(0, (total, t) => total + t.due);
 
-  double get paid => _sum(paidRecords);
+  /// Settled on the charges, part payments included.
+  double get paid => records
+      .where((t) => !t.isExcluded)
+      .fold(0, (total, t) => total + t.settled);
 }
 
-double _sum(Iterable<Transaction> list) =>
-    list.fold(0, (total, t) => total + t.amount);
-
-double _signed(Transaction t) => t.type == 'GAVE' ? t.amount : -t.amount;
+/// What is still owed on [t], with its direction.
+double _signed(Transaction t) => t.type == 'GAVE' ? t.due : -t.due;
 
 class LedgerRow {
   final Transaction tx;
@@ -66,7 +75,13 @@ class LedgerData {
   /// Newest first.
   final List<LedgerRow> rows;
 
-  LedgerData(this.rows);
+  /// Every payment of the customer, oldest first.
+  final List<Payment> payments;
+
+  LedgerData(this.rows, [this.payments = const []]);
+
+  List<Payment> paymentsOn(String transactionId) =>
+      payments.where((p) => p.transactionId == transactionId).toList();
 
   bool get isEmpty => rows.isEmpty;
 
@@ -97,8 +112,9 @@ class LedgerData {
   /// [transactions] must be newest first.
   factory LedgerData.build(
     List<Transaction> transactions,
-    List<RecurringTransaction> schedules,
-  ) {
+    List<RecurringTransaction> schedules, [
+    List<Payment> payments = const [],
+  ]) {
     final ids = {for (final t in transactions) t.id};
     final children = <String, List<Transaction>>{};
     final top = <Transaction>[];
@@ -126,9 +142,15 @@ class LedgerData {
                   .where((s) => s.linkedTransactionId == t.id)
                   .firstOrNull,
               records: records,
+              payments: [
+                for (final p in payments)
+                  if (p.transactionId == t.id ||
+                      records.any((r) => r.id == p.transactionId))
+                    p,
+              ],
             )
           : null;
-      if (!t.isRecurringParent && !t.isPaid && !t.isExcluded) {
+      if (!t.isRecurringParent && !t.isExcluded) {
         balance += _signed(t);
       }
       if (item != null) {
@@ -136,7 +158,7 @@ class LedgerData {
       }
       rows.add(LedgerRow(t, item, balance));
     }
-    return LedgerData(rows.reversed.toList());
+    return LedgerData(rows.reversed.toList(), payments);
   }
 }
 
@@ -160,7 +182,7 @@ class Upcoming {
     this.totalDays,
   );
 
-  /// Null when [item] is stopped.
+  /// Null when [item] is stopped, or a repaid loan has nothing left to charge.
   static Upcoming? of(LedgerItem item, {DateTime? now}) {
     if (item.stopped) return null;
     final Accrual? part;
@@ -177,7 +199,6 @@ class Upcoming {
       part = recurringAccrual(schedule, now: now);
     } else {
       final loan = item.parent;
-      full = loan.amount * loan.interestRate! / 100;
       var latest = loan.date;
       for (final date in [
         loan.lastInterestCalculatedDate,
@@ -187,7 +208,19 @@ class Upcoming {
         if (date != null && date.isAfter(latest)) latest = date;
       }
       from = latest;
-      part = interestAccrual(loan, item.records, now: now);
+      part = interestAccrual(
+        loan,
+        item.records,
+        now: now,
+        payments: item.payments,
+      );
+      full = interestBetween(
+        loan,
+        from,
+        nextChargeDate(from, item.period),
+        payments: item.payments,
+      );
+      if (full < 0.005) return null;
     }
     DateTime day(DateTime d) => DateTime.utc(d.year, d.month, d.day);
     final due = nextChargeDate(from, item.period);

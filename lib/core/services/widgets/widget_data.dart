@@ -27,6 +27,7 @@ Map<String, Object> widgetData({
   required List<Customer> customers,
   required List<Transaction> transactions,
   required List<RecurringTransaction> schedules,
+  List<Payment> payments = const [],
   required DateTime now,
   required bool hidden,
   required String lang,
@@ -97,7 +98,6 @@ Map<String, Object> widgetData({
       }
     }
     for (final loan in loans) {
-      final amount = loan.amount * loan.interestRate! / 100;
       var covered = loan.date;
       for (final d in [
         loan.lastInterestCalculatedDate,
@@ -112,6 +112,12 @@ Map<String, Object> widgetData({
       while (next.isBefore(until) && next.isAfter(previous)) {
         // Charges up to today are in the ledger, and so counted above.
         if (next.isAfter(today) && inMonth(next)) {
+          final amount = interestBetween(
+            loan,
+            previous,
+            next,
+            payments: payments,
+          );
           total += amount;
           if (!next.isAfter(date)) earned += amount;
         }
@@ -123,7 +129,15 @@ Map<String, Object> widgetData({
       if (next.isAfter(date) && inMonth(next)) {
         final length = between(previous, next);
         final gone = between(previous, date).clamp(0, length);
-        if (length > 0) earned += amount * gone / length;
+        if (length > 0) {
+          earned += interestBetween(
+            loan,
+            previous,
+            DateTime(previous.year, previous.month, previous.day + gone),
+            periodEnd: next,
+            payments: payments,
+          );
+        }
       }
     }
     return ((earned * 100).round() / 100, total);
@@ -222,9 +236,7 @@ Map<String, Object> widgetData({
         for (final c in coming.take(3))
           row(
             c,
-            c.collect
-                ? short(c.day)
-                : t('w_you_pay', {'date': short(c.day)}),
+            c.collect ? short(c.day) : t('w_you_pay', {'date': short(c.day)}),
           ),
       ],
       'earned': money(earned),

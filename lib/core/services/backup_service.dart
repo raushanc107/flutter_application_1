@@ -17,6 +17,8 @@ class BackupService {
     final transactions = await _db.getAllTransactions();
     final recurringTransactions = await _db.getAllRecurringTransactions();
     final savedCards = await _db.getAllSavedCards();
+    final payments = await _db.getAllPayments();
+    final history = await _db.getAllAuditEvents();
 
     final data = {
       'customers': customers.map((c) => c.toJson()).toList(),
@@ -25,7 +27,11 @@ class BackupService {
           .map((r) => r.toJson())
           .toList(),
       'savedCards': savedCards.map((c) => c.toJson()).toList(),
-      'version': 7, // Schema version for compatibility checking
+      'payments': payments.map((p) => p.toJson()).toList(),
+      'history': history.map((e) => e.toJson()).toList(),
+      // Payments and history are extra keys that older readers skip, so the
+      // format number stays.
+      'version': 7,
       'exportDate': DateTime.now().toIso8601String(),
     };
     return jsonEncode(data);
@@ -196,7 +202,9 @@ class BackupService {
             ),
             isPaid: drift.Value(txData['isPaid'] as bool? ?? false),
             isExcluded: drift.Value(txData['isExcluded'] as bool? ?? false),
+            paidAmount: drift.Value((txData['paidAmount'] as num?)?.toDouble()),
           ),
+          history: false,
         );
         addedTransactions++;
       }
@@ -283,7 +291,56 @@ class BackupService {
       await _db.normalizeDefaultSavedCard();
     }
 
-    // 7. Recalculate all balances to ensure consistency
+    // 7. Payments and history (absent in backups made before payments)
+    final paymentsData = (data['payments'] as List?) ?? [];
+    final known = (await _db.getAllPayments()).map((p) => p.id).toSet();
+    final entries = (await _db.getAllTransactions()).map((t) => t.id).toSet();
+    final touched = <String>{};
+    for (final p in paymentsData) {
+      final Map<String, dynamic> paid = p as Map<String, dynamic>;
+      final entry = paid['transactionId'] as String;
+      if (known.contains(paid['id']) || !entries.contains(entry)) continue;
+      await _db
+          .into(_db.payments)
+          .insert(
+            PaymentsCompanion.insert(
+              id: paid['id'] as String,
+              groupId: paid['groupId'] as String,
+              transactionId: entry,
+              customerId: paid['customerId'] as String,
+              amount: (paid['amount'] as num).toDouble(),
+              paidAt: _parseDateTime(paid['paidAt'])!,
+              recordedAt: _parseDateTime(paid['recordedAt'])!,
+              note: drift.Value(paid['note'] as String?),
+            ),
+          );
+      touched.add(entry);
+    }
+    for (final id in touched) {
+      await _db.syncPaidAmount(id);
+    }
+
+    final historyData = (data['history'] as List?) ?? [];
+    final seen = (await _db.getAllAuditEvents()).map((e) => e.id).toSet();
+    for (final e in historyData) {
+      final Map<String, dynamic> line = e as Map<String, dynamic>;
+      if (seen.contains(line['id'])) continue;
+      await _db
+          .into(_db.auditEvents)
+          .insert(
+            AuditEventsCompanion.insert(
+              id: line['id'] as String,
+              customerId: line['customerId'] as String,
+              entryId: line['entryId'] as String,
+              rootId: line['rootId'] as String,
+              at: _parseDateTime(line['at'])!,
+              kind: line['kind'] as String,
+              data: line['data'] as String,
+            ),
+          );
+    }
+
+    // 8. Recalculate all balances to ensure consistency
     await _db.recalculateAllBalances();
 
     return {

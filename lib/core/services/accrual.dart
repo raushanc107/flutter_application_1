@@ -23,6 +23,68 @@ class Accrual {
   });
 }
 
+/// Whole calendar days between two dates; UTC so a clock change cannot shorten
+/// one.
+int daysBetween(DateTime from, DateTime to) {
+  DateTime day(DateTime d) => DateTime.utc(d.year, d.month, d.day);
+  return day(to).difference(day(from)).inDays;
+}
+
+/// The principal of [loan] still out on [date]. A repayment counts from the day
+/// it was made. Without [payments] this is what is out today.
+double principalOn(
+  Transaction loan,
+  DateTime date, [
+  Iterable<Payment> payments = const [],
+]) {
+  var principal = loan.amount - (loan.paidAmount ?? 0);
+  for (final p in payments) {
+    if (p.transactionId == loan.id && daysBetween(date, p.paidAt) > 0) {
+      principal += p.amount;
+    }
+  }
+  return principal > 0.004 ? principal : 0;
+}
+
+/// Interest on [loan] for the days from [from] to [to], as part of the period
+/// that ends on [periodEnd]. It runs on the old principal up to the day of each
+/// repayment and on the lower one from then.
+double interestBetween(
+  Transaction loan,
+  DateTime from,
+  DateTime to, {
+  DateTime? periodEnd,
+  Iterable<Payment> payments = const [],
+}) {
+  final rate = loan.interestRate ?? 0;
+  final total = daysBetween(from, periodEnd ?? to);
+  final days = daysBetween(from, to);
+  if (rate <= 0 || total <= 0 || days <= 0) return 0;
+
+  final paid = [
+    for (final p in payments)
+      if (p.transactionId == loan.id) p,
+  ];
+  // Untouched loans keep the exact figure they always had.
+  if ((loan.paidAmount ?? 0) == 0 && paid.isEmpty) {
+    return loan.amount * rate / 100 * days / total;
+  }
+
+  final cuts = [
+    0,
+    for (final p in paid)
+      if (daysBetween(from, p.paidAt) > 0 && daysBetween(from, p.paidAt) < days)
+        daysBetween(from, p.paidAt),
+    days,
+  ]..sort();
+  var weighted = 0.0;
+  for (var i = 1; i < cuts.length; i++) {
+    final start = DateTime(from.year, from.month, from.day + cuts[i - 1]);
+    weighted += principalOn(loan, start, paid) * (cuts[i] - cuts[i - 1]);
+  }
+  return (weighted * rate / total).roundToDouble() / 100;
+}
+
 /// The charge date that follows [current].
 DateTime nextChargeDate(DateTime current, String period) {
   switch (period) {
@@ -43,6 +105,7 @@ Accrual? interestAccrual(
   Transaction loan,
   Iterable<Transaction> entries, {
   DateTime? now,
+  Iterable<Payment> payments = const [],
 }) {
   final rate = loan.interestRate;
   final period = loan.interestPeriod;
@@ -58,7 +121,28 @@ Accrual? interestAccrual(
   ]) {
     if (date != null && date.isAfter(from)) from = date;
   }
-  return _accrued(loan.amount * rate / 100, from, period, now);
+  final due = nextChargeDate(from, period);
+  final totalDays = daysBetween(from, due);
+  var days = daysBetween(from, now ?? DateTime.now());
+  if (days > totalDays) days = totalDays;
+  if (totalDays <= 0 || days <= 0) return null;
+
+  final built = interestBetween(
+    loan,
+    from,
+    DateTime(from.year, from.month, from.day + days),
+    periodEnd: due,
+    payments: payments,
+  );
+  final full = interestBetween(loan, from, due, payments: payments);
+  if (full < 0.005) return null;
+  return Accrual(
+    amount: (built * 100).round() / 100,
+    fullAmount: full,
+    days: days,
+    totalDays: totalDays,
+    dueDate: due,
+  );
 }
 
 /// The part of the next recurring charge that has built up. Null when the

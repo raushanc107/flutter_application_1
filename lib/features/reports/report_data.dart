@@ -22,6 +22,7 @@ class ReportInput {
   final List<Customer> customers;
   final List<Transaction> transactions;
   final List<RecurringTransaction> schedules;
+  final List<Payment> payments;
   final DateRangeType range;
   final DateTime? customStart, customEnd;
   final DateTime now;
@@ -30,6 +31,7 @@ class ReportInput {
     required this.customers,
     required this.transactions,
     required this.schedules,
+    this.payments = const [],
     required this.range,
     required this.now,
     this.customStart,
@@ -298,7 +300,7 @@ Report buildReport(ReportInput input) {
   }
 
   // Balances and the steps of the period.
-  final open = entries.where((t) => !t.isPaid).toList();
+  final open = entries.where((t) => t.due > 0).toList();
   final spans = _steps(input.range, first, last);
   final gave = List<double>.filled(spans.length, 0);
   final got = List<double>.filled(spans.length, 0);
@@ -320,9 +322,9 @@ Report buildReport(ReportInput input) {
     }
     if (step >= spans.length) continue;
     if (t.type == 'GAVE') {
-      gave[step] += t.amount;
+      gave[step] += t.due;
     } else {
-      got[step] += t.amount;
+      got[step] += t.due;
     }
   }
   var running = startBalance;
@@ -339,9 +341,9 @@ Report buildReport(ReportInput input) {
     if (isCharge(t) || t.isRecurringParent) continue;
     if (t.type == 'GAVE') {
       lent += t.amount;
-      if (t.isPaid) returned += t.amount;
-    } else if (!t.isPaid) {
-      returned += t.amount;
+      returned += t.settled;
+    } else {
+      returned += t.due;
     }
   }
 
@@ -360,16 +362,15 @@ Report buildReport(ReportInput input) {
       final m = t.date.month - 1;
       if (!earning) {
         paidOut[m] += t.amount;
-      } else if (t.isPaid) {
-        received[m] += t.amount;
       } else {
-        pending[m] += t.amount;
+        received[m] += t.settled;
+        pending[m] += t.due;
       }
     }
     if (!inPeriod(t)) continue;
     if (earning) {
       earned += t.amount;
-      if (!t.isPaid) due += t.amount;
+      due += t.due;
     } else {
       paid += t.amount;
     }
@@ -412,7 +413,7 @@ Report buildReport(ReportInput input) {
     var unpaid = 0.0;
     for (final t in records.where(inPeriod)) {
       value += t.amount;
-      if (!t.isPaid) unpaid += t.amount;
+      unpaid += t.due;
     }
 
     final String type;
@@ -439,7 +440,7 @@ Report buildReport(ReportInput input) {
       );
     } else {
       final rate = parent?.interestRate ?? 0;
-      final principal = parent?.amount ?? 0;
+      final principal = parent == null ? 0.0 : principalOn(parent, input.now);
       type = parent?.type ?? (records.isEmpty ? 'GAVE' : records.first.type);
       final isRunning =
           parent != null && rate > 0 && parent.interestStoppedAt == null;
@@ -453,7 +454,12 @@ Report buildReport(ReportInput input) {
       }
       final accrual = parent == null
           ? null
-          : interestAccrual(parent, records, now: input.now);
+          : interestAccrual(
+              parent,
+              records,
+              now: input.now,
+              payments: input.payments,
+            );
       item = ChargeItem(
         rate: rate > 0 ? rate : null,
         ratePeriod: parent?.interestPeriod,
@@ -511,13 +517,13 @@ Report buildReport(ReportInput input) {
     DateTime? lastGot;
     for (final t in byCustomer[share.customerId]!) {
       if (t.type == 'GOT') lastGot = dayOf(t);
-      if (t.isPaid) continue;
+      if (t.due <= 0) continue;
       if (t.type == 'GAVE') {
-        final used = credit < t.amount ? credit : t.amount;
+        final used = credit < t.due ? credit : t.due;
         credit -= used;
-        if (t.amount - used > 0.005) owed.add((t.amount - used, dayOf(t)));
+        if (t.due - used > 0.005) owed.add((t.due - used, dayOf(t)));
       } else {
-        var left = t.amount;
+        var left = t.due;
         while (left > 0.005 && head < owed.length) {
           final (amount, date) = owed[head];
           if (left >= amount - 0.005) {
@@ -542,6 +548,12 @@ Report buildReport(ReportInput input) {
               ? 2
               : 3] +=
           amount;
+    }
+    for (final p in input.payments) {
+      if (p.customerId != share.customerId) continue;
+      if (byId[p.transactionId]?.type != 'GAVE') continue;
+      final paid = p.paidAt.isAfter(today) ? today : _day(p.paidAt);
+      if (lastGot == null || paid.isAfter(lastGot)) lastGot = paid;
     }
     final since = lastGot ?? (head < owed.length ? owed[head].$2 : today);
     followUps.add(

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
+import '../../core/database/database.dart';
 import 'ledger_model.dart';
 import 'ledger_style.dart';
 
@@ -22,6 +23,9 @@ class LedgerView extends StatefulWidget {
   /// Null hides the reminder button.
   final VoidCallback? onRemind;
   final VoidCallback onExport;
+
+  /// Null until something has been recorded.
+  final VoidCallback? onHistory;
   final VoidCallback onSummary;
   final VoidCallback onFilter;
   final VoidCallback onGave;
@@ -38,6 +42,7 @@ class LedgerView extends StatefulWidget {
     required this.onBack,
     required this.onRemind,
     required this.onExport,
+    this.onHistory,
     required this.onSummary,
     required this.onFilter,
     required this.onGave,
@@ -182,6 +187,15 @@ class _LedgerViewState extends State<LedgerView> {
               ),
             ),
           ),
+          if (widget.onHistory != null) ...[
+            const SizedBox(width: 10),
+            _iconButton(
+              c,
+              LedgerIcon.history,
+              widget.t('au_title'),
+              widget.onHistory!,
+            ),
+          ],
           if (!empty) ...[
             if (widget.onRemind != null) ...[
               const SizedBox(width: 10),
@@ -473,6 +487,14 @@ class _LedgerViewState extends State<LedgerView> {
         : tx.notes ?? '';
     final struck = item == null && (tx.isPaid || tx.isExcluded);
     final type = item?.type ?? tx.type;
+    // What has been paid back of the entry, or of a loan's principal.
+    final loan = item != null && !item.isRecurring;
+    final paid = item == null || loan ? tx.partPaid : 0.0;
+    final part = paid > 0 && !tx.isExcluded && tx.due > 0 && !tx.isPaid;
+    final receipts = paid > 0 ? widget.data.paymentsOn(tx.id) : const [];
+    final lastPaid = receipts.isEmpty
+        ? null
+        : DateFormat('d MMM').format(receipts.last.paidAt);
 
     return LedgerLine(
       key: ValueKey('ledger-row-${tx.id}'),
@@ -537,24 +559,79 @@ class _LedgerViewState extends State<LedgerView> {
               style: c.style(12, color: item.pending >= 0.01 ? c.give : c.mute),
             ),
           ],
+          if (part)
+            Padding(
+              padding: const EdgeInsets.only(top: 4, bottom: 2),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(5),
+                child: LinearProgressIndicator(
+                  value: (paid / tx.amount).clamp(0, 1),
+                  minHeight: 5,
+                  color: c.get,
+                  backgroundColor: c.line,
+                ),
+              ),
+            ),
+          if (lastPaid != null)
+            Text(
+              widget.t(
+                tx.due <= 0
+                    ? 'pp_full_on'
+                    : receipts.length == 1
+                    ? 'pp_one_payment'
+                    : 'pp_many_payments',
+                {'count': '${receipts.length}', 'date': lastPaid},
+              ),
+              style: c.style(12, color: c.mute),
+            ),
         ],
       ),
       end: Column(
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
-          Opacity(
-            opacity: struck ? 0.45 : 1,
-            child: Text(
-              rupees(item?.amount ?? tx.amount),
+          if (part) ...[
+            Text.rich(
+              TextSpan(
+                text: rupees(paid),
+                style: c.style(
+                  15,
+                  weight: FontWeight.w600,
+                  color: c.get,
+                  figures: true,
+                ),
+                children: [
+                  TextSpan(
+                    text: ' / ${rupees(tx.amount)}',
+                    style: c.style(15, color: c.mute, figures: true),
+                  ),
+                ],
+              ),
+              key: ValueKey('ledger-part-${tx.id}'),
+            ),
+            Text(widget.t('pp_paid_small'), style: c.style(11, color: c.mute)),
+            Text(
+              widget.t('pp_amount_left', {'amount': rupees(tx.due)}),
               style: c.style(
-                15,
+                13,
                 weight: FontWeight.w600,
                 color: c.amount(type),
                 figures: true,
-                decoration: struck ? TextDecoration.lineThrough : null,
               ),
             ),
-          ),
+          ] else
+            Opacity(
+              opacity: struck ? 0.45 : 1,
+              child: Text(
+                rupees(item?.amount ?? tx.amount),
+                style: c.style(
+                  15,
+                  weight: FontWeight.w600,
+                  color: c.amount(type),
+                  figures: true,
+                  decoration: struck ? TextDecoration.lineThrough : null,
+                ),
+              ),
+            ),
           Text(
             widget.t('l_bal', {
               'amount':
@@ -578,7 +655,7 @@ class _LedgerViewState extends State<LedgerView> {
         ? toBeginningOfSentenceCase(period)
         : '${rateText(rate)}% $period';
     final when = upcoming == null
-        ? widget.t('l_stopped_meta')
+        ? widget.t(item.repaid ? 'pp_repaid' : 'l_stopped_meta')
         : widget.t('l_next_meta', {
             'date': DateFormat('d MMM').format(upcoming.date),
           });

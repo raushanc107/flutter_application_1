@@ -18,6 +18,7 @@ class PdfService {
     required List<Transaction> transactions,
     required List<RecurringTransaction> recurringRules,
     required PdfConfig config,
+    List<Payment> payments = const [],
   }) async {
     final font = await PdfGoogleFonts.notoSansRegular();
     final bold = await PdfGoogleFonts.notoSansBold();
@@ -29,6 +30,7 @@ class PdfService {
         transactions: transactions,
         recurringRules: recurringRules,
         config: config,
+        payments: payments,
         font: font,
         bold: bold,
       ),
@@ -39,7 +41,7 @@ class PdfService {
     _PdfGenerationParams params,
   ) async {
     final pdf = pw.Document();
-    final ledger = _Ledger(params.transactions);
+    final ledger = _Ledger(params.transactions, params.payments);
     final now = DateTime.now();
 
     final theme = pw.ThemeData.withFont(base: params.font, bold: params.bold);
@@ -140,12 +142,35 @@ class PdfService {
     final before = upToEnd.where(beforeStart).toList();
     final inRange = upToEnd.where((t) => !beforeStart(t)).toList();
 
+    // Part payments count on the day they were made.
+    final receipts = [
+      for (final t in upToEnd)
+        for (final p in ledger.paymentsOn(t))
+          if (!p.paidAt.isAfter(end)) (p, t),
+    ]..sort((a, b) => a.$1.paidAt.compareTo(b.$1.paidAt));
+    bool early((Payment, Transaction) r) =>
+        start != null && r.$1.paidAt.isBefore(start);
+    final receiptsInRange = receipts.where((r) => !early(r)).toList();
+
+    // What "mark as paid" cleared without a recorded payment.
+    double marked(Transaction t) {
+      if (t.type == 'GOT' || !t.isPaid) return 0;
+      final left =
+          t.amount -
+          ledger.paymentsOn(t).fold<double>(0, (s, p) => s + p.amount);
+      return left > 0.004 ? left : 0;
+    }
+
     double net(Transaction t) =>
-        t.type == 'GOT' ? -t.amount : (t.isPaid ? 0 : t.amount);
+        t.type == 'GOT' ? -t.amount : t.amount - marked(t);
+    double netReceipt((Payment, Transaction) r) =>
+        r.$2.type == 'GOT' ? r.$1.amount : -r.$1.amount;
 
-    final opening = before.fold<double>(0, (s, t) => s + net(t));
+    final opening =
+        before.fold<double>(0, (s, t) => s + net(t)) +
+        receipts.where(early).fold<double>(0, (s, r) => s + netReceipt(r));
 
-    double given = 0, interest = 0, got = 0, settled = 0;
+    double given = 0, interest = 0, got = 0, settled = 0, paidBack = 0;
     for (final t in inRange) {
       if (t.type == 'GOT') {
         got += t.amount;
@@ -156,9 +181,16 @@ class PdfService {
       } else {
         given += t.amount;
       }
-      if (t.isPaid) settled += t.amount;
+      settled += marked(t);
     }
-    final closing = opening + given + interest - got - settled;
+    for (final (p, t) in receiptsInRange) {
+      if (t.type == 'GOT') {
+        paidBack += p.amount;
+      } else {
+        got += p.amount;
+      }
+    }
+    final closing = opening + given + interest + paidBack - got - settled;
 
     final periodStart =
         start ?? (inRange.isNotEmpty ? inRange.first.date : now);
@@ -242,6 +274,7 @@ class PdfService {
           if (start != null) _sumRow('Previous balance', _m(opening)),
           _sumRow('+ Amounts given to you', _m(given)),
           _sumRow('+ Interest charged', _m(interest)),
+          if (paidBack > 0) _sumRow('+ Paid back to you', _m(paidBack)),
           _sumRow('- Payments made by you', _m(got), color: _green),
           _sumRow('- Entries marked paid', _m(settled), color: _green),
           _sumRow(
@@ -261,21 +294,22 @@ class PdfService {
       if (loan.date.isAfter(end)) continue;
       final all = ledger.interestEntriesOf(loan).where((t) => !afterEnd(t));
       final inR = all.where((t) => !beforeStart(t)).toList();
-      final pending = all
-          .where((t) => !t.isPaid)
-          .fold<double>(0, (s, t) => s + t.amount);
+      final pending = all.fold<double>(0, (s, t) => s + t.due);
       final loanInRange = !beforeStart(loan);
       if (!loanInRange && inR.isEmpty && pending == 0) continue;
       final charged = inR.fold<double>(0, (s, t) => s + t.amount);
-      final paid = inR
-          .where((t) => t.isPaid)
-          .fold<double>(0, (s, t) => s + t.amount);
+      final paid = inR.fold<double>(0, (s, t) => s + t.settled);
       final period = (loan.interestPeriod ?? 'MONTHLY').toLowerCase();
       final kind = (loan.interestType ?? 'SIMPLE').toLowerCase();
       loanRows.add([
         _cell(_d(loan.date)),
         _cell(ledger.loanLabel(loan)),
-        _cell(_n(loan.amount), right: true),
+        _cell(
+          loan.partPaid > 0
+              ? '${_n(loan.amount)}\n${_n(loan.due)} left'
+              : _n(loan.amount),
+          right: true,
+        ),
         _cell(
           '${_rate(loan.interestRate!)}% $period - $kind'
           '${loan.interestStoppedAt == null ? '' : ' (stopped ${_d(loan.interestStoppedAt!)})'}',
@@ -314,7 +348,7 @@ class PdfService {
     for (final g in ledger.recurringGroups) {
       final all = g.entries.where((t) => !afterEnd(t)).toList();
       final inR = all.where((t) => !beforeStart(t)).toList();
-      final unpaid = all.where((t) => !t.isPaid).toList();
+      final unpaid = all.where((t) => t.due > 0).toList();
       if (inR.isEmpty && unpaid.isEmpty) continue;
       final rule = ledger.ruleFor(g.parentId, rules);
       final amount = rule?.amount ?? g.entries.last.amount;
@@ -329,7 +363,7 @@ class PdfService {
         _cell('${inR.where((t) => t.isPaid).length}', right: true),
         _cell('${unpaid.length}', right: true),
         _cell(
-          _n(unpaid.fold<double>(0, (s, t) => s + t.amount)),
+          _n(unpaid.fold<double>(0, (s, t) => s + t.due)),
           right: true,
           color: _orange,
           bold: true,
@@ -379,7 +413,33 @@ class PdfService {
         ),
       );
     }
+    var next = 0;
+    // Payments made before [until], so the rows stay in date order.
+    void receive(DateTime? until) {
+      while (next < receiptsInRange.length &&
+          (until == null || receiptsInRange[next].$1.paidAt.isBefore(until))) {
+        final (p, t) = receiptsInRange[next++];
+        final back = t.type == 'GOT';
+        run += back ? p.amount : -p.amount;
+        txRows.add(
+          _txRow(
+            _d(p.paidAt),
+            [
+              back ? 'Paid back' : 'Payment',
+              _desc(t.notes, ''),
+            ].where((part) => part.isNotEmpty).join(' - '),
+            _Tag('Payment', _green, _greenBg),
+            back ? _n(p.amount) : null,
+            back ? null : _n(p.amount),
+            _n(run),
+            bg: _greenBg,
+          ),
+        );
+      }
+    }
+
     for (final t in inRange) {
+      receive(t.date);
       final kind = ledger.kindOf(t);
       if (t.type == 'GOT') {
         run -= t.amount;
@@ -417,21 +477,23 @@ class PdfService {
           _n(run),
         ),
       );
-      if (t.isPaid) {
-        run -= t.amount;
+      final cleared = marked(t);
+      if (cleared > 0) {
+        run -= cleared;
         txRows.add(
           _txRow(
             _d(t.date),
             'Marked as paid - ${_desc(t.notes, '-')}',
             _Tag('Settled', _green, _greenBg),
             null,
-            _n(t.amount),
+            _n(cleared),
             _n(run),
             bg: _greenBg,
           ),
         );
       }
     }
+    receive(null);
     widgets.add(
       pw.Table(
         columnWidths: {
@@ -500,7 +562,7 @@ class PdfService {
       return diff < 0 ? 0 : diff;
     }
 
-    bool pending(Transaction t) => !t.isPaid && !t.date.isAfter(now);
+    bool pending(Transaction t) => t.due > 0 && !t.date.isAfter(now);
 
     // Pending interest grouped by loan
     final loanBlocks = <_DueGroup>[];
@@ -511,7 +573,7 @@ class PdfService {
         _DueGroup(
           title: ledger.loanLabel(loan),
           info:
-              'Principal ${_m(loan.amount)}   Rate ${_rate(loan.interestRate!)}% '
+              'Principal ${_m(principalOn(loan, now))}   Rate ${_rate(loan.interestRate!)}% '
               '${(loan.interestPeriod ?? 'MONTHLY').toLowerCase()}'
               '${loan.interestStoppedAt == null ? '' : ' (stopped)'}',
           items: items,
@@ -559,7 +621,7 @@ class PdfService {
 
     double sum(Iterable<_DueGroup> gs) => gs.fold<double>(
       0,
-      (s, g) => s + g.items.fold<double>(0, (a, t) => a + t.amount),
+      (s, g) => s + g.items.fold<double>(0, (a, t) => a + t.due),
     );
     final interestTotal = sum(loanBlocks);
     final recurringTotal = sum(recBlocks);
@@ -722,9 +784,13 @@ class PdfService {
                 pw.TableRow(
                   children: [
                     _cell(_d(t.date)),
-                    _cell(_desc(t.notes, '-')),
+                    _cell(
+                      t.partPaid > 0
+                          ? '${_desc(t.notes, '-')} (${_m(t.partPaid)} paid)'
+                          : _desc(t.notes, '-'),
+                    ),
                     _cell('${daysPending(t)}', right: true),
-                    _cell(_n(t.amount), right: true, bold: true),
+                    _cell(_n(t.due), right: true, bold: true),
                   ],
                 ),
               pw.TableRow(
@@ -782,7 +848,12 @@ class PdfService {
   ) {
     final items = <(String, Accrual)>[];
     for (final loan in ledger.loans) {
-      final part = interestAccrual(loan, ledger.txs, now: now);
+      final part = interestAccrual(
+        loan,
+        ledger.txs,
+        now: now,
+        payments: ledger.payments,
+      );
       if (part != null) items.add((ledger.loanLabel(loan), part));
     }
     for (final rule in rules) {
@@ -1113,7 +1184,7 @@ class _DueGroup {
   final String info;
   final List<Transaction> items;
   _DueGroup({required this.title, required this.info, required this.items});
-  double get total => items.fold<double>(0, (s, t) => s + t.amount);
+  double get total => items.fold<double>(0, (s, t) => s + t.due);
 }
 
 class _RecurringGroup {
@@ -1134,7 +1205,13 @@ class _Ledger {
   late final List<Transaction> loans;
   late final List<_RecurringGroup> recurringGroups;
 
-  _Ledger(List<Transaction> all) {
+  /// Oldest first.
+  final List<Payment> payments;
+
+  List<Payment> paymentsOn(Transaction t) =>
+      payments.where((p) => p.transactionId == t.id).toList();
+
+  _Ledger(List<Transaction> all, [this.payments = const []]) {
     byId = {for (final t in all) t.id: t};
     // `all` arrives oldest first. List.sort is not stable, so fall back to
     // that position when two entries share a timestamp.
@@ -1243,6 +1320,7 @@ class _PdfGenerationParams {
   final List<Transaction> transactions;
   final List<RecurringTransaction> recurringRules;
   final PdfConfig config;
+  final List<Payment> payments;
   final pw.Font font;
   final pw.Font bold;
 
@@ -1251,6 +1329,7 @@ class _PdfGenerationParams {
     required this.transactions,
     required this.recurringRules,
     required this.config,
+    required this.payments,
     required this.font,
     required this.bold,
   });

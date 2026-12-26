@@ -89,7 +89,7 @@ class LedgerColors {
   );
 }
 
-enum LedgerIcon { back, remind, export, chevron, receipt, down }
+enum LedgerIcon { back, remind, export, chevron, receipt, down, history }
 
 /// The design's line icons, drawn on a 24×24 grid.
 class LedgerIconView extends StatelessWidget {
@@ -173,6 +173,22 @@ class _IconPainter extends CustomPainter {
           ..relativeLineTo(6, 0)
           ..moveTo(9, 12)
           ..relativeLineTo(6, 0);
+      case LedgerIcon.history:
+        p
+          ..moveTo(3.5, 12)
+          ..arcToPoint(
+            const Offset(6.1, 5.9),
+            radius: const Radius.circular(8.5),
+            largeArc: true,
+            clockwise: false,
+          )
+          ..lineTo(3.5, 8.4)
+          ..moveTo(3.5, 4)
+          ..lineTo(3.5, 8.4)
+          ..lineTo(7.9, 8.4)
+          ..moveTo(12, 7.5)
+          ..lineTo(12, 12)
+          ..lineTo(15, 14);
       case LedgerIcon.down:
         p
           ..moveTo(12, 4)

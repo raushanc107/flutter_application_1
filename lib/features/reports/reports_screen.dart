@@ -27,6 +27,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
   List<Customer> _customers = const [];
   List<Transaction> _transactions = const [];
   List<RecurringTransaction> _schedules = const [];
+  List<Payment> _payments = const [];
   Report? _report;
   bool _failed = false;
 
@@ -47,6 +48,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
       final customers = await database.getAllCustomers();
       final transactions = await database.getAllTransactions();
       final schedules = await database.getAllRecurringTransactions();
+      _payments = await database.getAllPayments();
       _customers = customers;
       _transactions = transactions;
       _schedules = schedules;
@@ -66,6 +68,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
         customers: _customers,
         transactions: _transactions,
         schedules: _schedules,
+        payments: _payments,
         range: _range,
         customStart: _from,
         customEnd: _to,
