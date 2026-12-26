@@ -150,6 +150,7 @@
       .due-interest { color: var(--amber); }
       .green { color: var(--green); }
       .red { color: var(--red); }
+      .neutral { color: var(--muted); }
 
       .quick-actions {
         display: flex;
@@ -217,11 +218,49 @@
       .normal-row {
         min-height: 64px;
         display: flex;
-        align-items: center;
-        gap: 11px;
+        flex-direction: column;
+        align-items: stretch;
+        gap: 7px;
         padding: 10px 13px;
       }
+      .normal-row-main {
+        min-height: 44px;
+        display: flex;
+        align-items: center;
+        gap: 11px;
+      }
       .normal-row + .normal-row { border-top: 1px solid var(--line); }
+      .running-balance {
+        display: flex;
+        align-items: baseline;
+        justify-content: flex-end;
+        gap: 6px;
+        margin-left: 50px;
+        padding-top: 6px;
+        border-top: 1px solid #33415599;
+        white-space: nowrap;
+      }
+      .running-balance-label {
+        margin-right: auto;
+        color: var(--subtle);
+        font-size: 9px;
+        font-weight: 650;
+        letter-spacing: .45px;
+        text-transform: uppercase;
+      }
+      .running-balance-amount { font-size: 12px; font-weight: 700; }
+      .running-balance-state {
+        font-size: 9px;
+        font-weight: 650;
+        letter-spacing: .2px;
+      }
+      .balance-note {
+        margin: 0 4px 8px;
+        color: var(--muted);
+        font-size: 11px;
+        text-align: right;
+      }
+      .special-balance { margin: 0 12px 10px; }
       .date {
         width: 39px;
         flex: 0 0 39px;
@@ -455,24 +494,32 @@
           <button class="transaction-tab" id="tab-normal" type="button" role="tab" aria-selected="false" aria-controls="ledger-transactions" data-filter="normal" tabindex="-1">Normal</button>
           <button class="transaction-tab" id="tab-advance" type="button" role="tab" aria-selected="false" aria-controls="ledger-transactions" data-filter="advance" tabindex="-1">Advance</button>
         </nav>
+        <div class="balance-note">Example balances start at ₹0 for the selected tab.</div>
 
         <section class="month-group" id="ledger-transactions" aria-label="Ledger transactions">
           <div class="month-section">
             <div class="month-heading">April 2026</div>
             <div class="normal-group ledger-item" data-kind="normal">
-              <article class="normal-row">
-                <div class="date"><strong>30</strong><span>APR</span></div>
-                <div class="row-copy">
-                  <div class="row-title">transferred to ratan</div>
-                  <div class="row-meta">
-                    <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                      <circle cx="8" cy="8" r="6.3" stroke="currentColor" stroke-width="1.5"/>
-                      <path d="M8 4.5v3.8l2.5 1.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
-                    </svg>
-                    08:40 PM
+              <article class="normal-row" data-amount="30000" data-type="got" data-date="2026-04-30T20:40">
+                <div class="normal-row-main">
+                  <div class="date"><strong>30</strong><span>APR</span></div>
+                  <div class="row-copy">
+                    <div class="row-title">transferred to ratan</div>
+                    <div class="row-meta">
+                      <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                        <circle cx="8" cy="8" r="6.3" stroke="currentColor" stroke-width="1.5"/>
+                        <path d="M8 4.5v3.8l2.5 1.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+                      </svg>
+                      08:40 PM
+                    </div>
                   </div>
+                  <div class="row-amount green">₹30,000<small>GOT</small></div>
                 </div>
-                <div class="row-amount green">₹30,000<small>GOT</small></div>
+                <div class="running-balance">
+                  <span class="running-balance-label">Balance after</span>
+                  <span class="running-balance-amount"></span>
+                  <span class="running-balance-state"></span>
+                </div>
               </article>
             </div>
           </div>
@@ -480,37 +527,51 @@
           <div class="month-section">
             <div class="month-heading">February 2026</div>
             <div class="normal-group ledger-item" data-kind="normal">
-              <article class="normal-row">
-                <div class="date"><strong>21</strong><span>FEB</span></div>
-                <div class="row-copy">
-                  <div class="row-title">return</div>
-                  <div class="row-meta">
-                    <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                      <circle cx="8" cy="8" r="6.3" stroke="currentColor" stroke-width="1.5"/>
-                      <path d="M8 4.5v3.8l2.5 1.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
-                    </svg>
-                    11:19 AM
+              <article class="normal-row" data-amount="30000" data-type="got" data-date="2026-02-21T11:19">
+                <div class="normal-row-main">
+                  <div class="date"><strong>21</strong><span>FEB</span></div>
+                  <div class="row-copy">
+                    <div class="row-title">return</div>
+                    <div class="row-meta">
+                      <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                        <circle cx="8" cy="8" r="6.3" stroke="currentColor" stroke-width="1.5"/>
+                        <path d="M8 4.5v3.8l2.5 1.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+                      </svg>
+                      11:19 AM
+                    </div>
                   </div>
+                  <div class="row-amount green">₹30,000<small>GOT</small></div>
                 </div>
-                <div class="row-amount green">₹30,000<small>GOT</small></div>
+                <div class="running-balance">
+                  <span class="running-balance-label">Balance after</span>
+                  <span class="running-balance-amount"></span>
+                  <span class="running-balance-state"></span>
+                </div>
               </article>
-              <article class="normal-row">
-                <div class="date"><strong>19</strong><span>FEB</span></div>
-                <div class="row-copy">
-                  <div class="row-title">lent</div>
-                  <div class="row-meta">
-                    <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                      <circle cx="8" cy="8" r="6.3" stroke="currentColor" stroke-width="1.5"/>
-                      <path d="M8 4.5v3.8l2.5 1.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
-                    </svg>
-                    12:21 PM
+              <article class="normal-row" data-amount="30000" data-type="gave" data-date="2026-02-19T12:21">
+                <div class="normal-row-main">
+                  <div class="date"><strong>19</strong><span>FEB</span></div>
+                  <div class="row-copy">
+                    <div class="row-title">lent</div>
+                    <div class="row-meta">
+                      <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                        <circle cx="8" cy="8" r="6.3" stroke="currentColor" stroke-width="1.5"/>
+                        <path d="M8 4.5v3.8l2.5 1.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+                      </svg>
+                      12:21 PM
+                    </div>
                   </div>
+                  <div class="row-amount red">₹30,000<small>GAVE</small></div>
                 </div>
-                <div class="row-amount red">₹30,000<small>GAVE</small></div>
+                <div class="running-balance">
+                  <span class="running-balance-label">Balance after</span>
+                  <span class="running-balance-amount"></span>
+                  <span class="running-balance-state"></span>
+                </div>
               </article>
             </div>
 
-          <article class="special-card ledger-item" id="interest-card" data-kind="advance">
+          <article class="special-card ledger-item" id="interest-card" data-kind="advance" data-amount="100000" data-type="gave" data-date="2026-02-09T09:00">
             <div class="special-main" role="button" tabindex="0" aria-expanded="false" aria-controls="interest-details">
               <div class="special-head">
                 <div class="special-date">
@@ -543,6 +604,11 @@
                 </div>
               </div>
             </div>
+            <div class="running-balance special-balance">
+              <span class="running-balance-label">Balance after</span>
+              <span class="running-balance-amount"></span>
+              <span class="running-balance-state"></span>
+            </div>
             <div class="status">
               <span class="status-label">
                 <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
@@ -560,7 +626,7 @@
             </div>
           </article>
 
-          <article class="special-card ledger-item" id="recurring-card" data-kind="advance">
+          <article class="special-card ledger-item" id="recurring-card" data-kind="advance" data-amount="15000" data-type="gave" data-date="2026-02-12T10:30">
             <div class="special-main" role="button" tabindex="0" aria-expanded="false" aria-controls="recurring-details">
               <div class="special-head">
                 <div class="special-date">
@@ -592,6 +658,11 @@
                   <div class="metric-value">12 Dec</div>
                 </div>
               </div>
+            </div>
+            <div class="running-balance special-balance">
+              <span class="running-balance-label">Balance after</span>
+              <span class="running-balance-amount"></span>
+              <span class="running-balance-state"></span>
             </div>
             <div class="status">
               <span class="status-label">
@@ -637,6 +708,62 @@
       const toast = document.querySelector("#toast");
       let toastTimer;
 
+      document.querySelectorAll(".month-section").forEach((month) => {
+        const heading = month.querySelector(".month-heading");
+        const items = [...month.querySelectorAll(":scope > .ledger-item")];
+        items.sort((left, right) => {
+          const dateOf = (item) => item.dataset.date || [...item.querySelectorAll(".normal-row")]
+            .map((row) => row.dataset.date)
+            .sort()
+            .at(-1);
+          return dateOf(right).localeCompare(dateOf(left));
+        });
+        items.forEach((item) => month.append(item));
+        month.prepend(heading);
+      });
+
+      function updateRunningBalances(filter) {
+        const transactions = [...document.querySelectorAll(
+          filter === "all" ? ".normal-row, .special-card" :
+          filter === "normal" ? ".normal-row" : ".special-card",
+        )].sort((left, right) => left.dataset.date.localeCompare(right.dataset.date));
+        const formatAmount = (amount) => new Intl.NumberFormat("en-IN", {
+          style: "currency",
+          currency: "INR",
+          maximumFractionDigits: 0,
+        }).format(Math.abs(amount));
+        const direction = (amount) => amount > 0
+          ? "YOU'LL GET"
+          : amount < 0 ? "YOU'LL GIVE" : "SETTLED";
+        const tone = (amount) => amount > 0
+          ? "green"
+          : amount < 0 ? "red" : "neutral";
+        const included = filter === "all"
+          ? "normal, interest, and recurring transactions"
+          : filter === "normal" ? "normal transactions only" : "interest and recurring transactions";
+        document.querySelector(".balance-note").textContent =
+          `Example balance starts at ₹0 and includes ${included}.`;
+
+        let balance = 0;
+        transactions.forEach((transaction) => {
+          const amount = Number(transaction.dataset.amount);
+          balance += transaction.dataset.type === "gave" ? amount : -amount;
+          const amountLabel = transaction.querySelector(".running-balance-amount");
+          const stateLabel = transaction.querySelector(".running-balance-state");
+          const balanceTone = tone(balance);
+          amountLabel.textContent = formatAmount(balance);
+          amountLabel.className = `running-balance-amount ${balanceTone}`;
+          stateLabel.textContent = direction(balance);
+          stateLabel.className = `running-balance-state ${balanceTone}`;
+          transaction.querySelector(".running-balance").setAttribute(
+            "aria-label",
+            `Balance after transaction: ${formatAmount(balance)}, ${direction(balance).toLowerCase()}`,
+          );
+        });
+      }
+
+      updateRunningBalances("all");
+
       function showToast(message) {
         toast.textContent = message;
         toast.classList.add("visible");
@@ -663,6 +790,7 @@
       document.querySelectorAll(".transaction-tab").forEach((tab, index, tabs) => {
         tab.addEventListener("click", () => {
           const filter = tab.dataset.filter;
+          updateRunningBalances(filter);
           tabs.forEach((item) => {
             const selected = item === tab;
             item.setAttribute("aria-selected", String(selected));
