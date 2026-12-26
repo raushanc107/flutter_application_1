@@ -4,6 +4,10 @@ import 'package:extension_google_sign_in_as_googleapis_auth/extension_google_sig
 import 'package:http/http.dart' as http;
 import 'package:flutter/foundation.dart';
 
+import 'drive_access.dart';
+
+export 'drive_access.dart' show DriveAccessDenied;
+
 class GoogleDriveAuthService extends ChangeNotifier {
   // Scopes required for the application
   static const List<String> _scopes = [
@@ -29,6 +33,10 @@ class GoogleDriveAuthService extends ChangeNotifier {
   http.Client? _authenticatedClient;
   bool _isInitialized = false;
 
+  /// Holds back the new account until Drive access is confirmed, so the screen
+  /// does not show it as connected in the meantime.
+  bool _checkingAccess = false;
+
   GoogleSignInAccount? get currentUser => _currentUser;
   bool get isSignedIn => _currentUser != null;
 
@@ -53,6 +61,7 @@ class GoogleDriveAuthService extends ChangeNotifier {
       GoogleSignInAccount? account,
     ) async {
       debugPrint('GoogleDriveAuthService: User changed to ${account?.email}');
+      if (_checkingAccess) return;
       try {
         await _updateCurrentUser(account);
       } catch (e) {
@@ -86,17 +95,48 @@ class GoogleDriveAuthService extends ChangeNotifier {
     }
   }
 
-  /// Sign in via Google (shows UI)
+  /// Sign in via Google (shows UI). Google lets people sign in without
+  /// ticking the Drive permission; that throws [DriveAccessDenied] here rather
+  /// than leaving an account connected whose backups would all fail.
   Future<GoogleSignInAccount?> signIn() async {
+    _checkingAccess = true;
     try {
       final account = await _googleSignIn.signIn();
-      if (account != null) {
-        await _updateCurrentUser(account);
+      if (account == null) return null;
+
+      final allowed = await ensureDriveAccess(
+        canUse: _canUseDrive,
+        request: () => _googleSignIn.requestScopes(_scopes),
+      );
+      if (!allowed) {
+        // Forget the grant, so the next attempt shows the tick box again.
+        await _googleSignIn.disconnect();
+        await _updateCurrentUser(null);
+        throw DriveAccessDenied();
       }
+      await _updateCurrentUser(_googleSignIn.currentUser ?? account);
       return account;
     } catch (e) {
       debugPrint('Error signing in: $e');
       rethrow;
+    } finally {
+      _checkingAccess = false;
+    }
+  }
+
+  /// Makes the smallest possible request of the app's Drive folder.
+  Future<bool> _canUseDrive() async {
+    try {
+      final client = await _googleSignIn.authenticatedClient();
+      if (client == null) return false;
+      await drive.DriveApi(
+        client,
+      ).files.list(spaces: 'appDataFolder', pageSize: 1, $fields: 'files(id)');
+      return true;
+    } catch (e) {
+      debugPrint('GoogleDriveAuthService: Drive access check: $e');
+      // Being offline is not a refusal; backups report that themselves.
+      return !isMissingDriveAccess(e);
     }
   }
 

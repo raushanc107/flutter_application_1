@@ -17,6 +17,8 @@ class BackupSettingsScreen extends StatelessWidget {
   ) async {
     try {
       await auth.signIn();
+    } on DriveAccessDenied catch (e) {
+      if (context.mounted) showToast(context, '$e', ToastKind.error);
     } catch (e) {
       if (context.mounted) {
         showToast(context, 'Connection failed: $e', ToastKind.error);
